@@ -17,6 +17,7 @@
 
 ## Operations
 
+- [Platform health, readiness, and metrics](operations/platform-health.md)
 - [Wazuh active response policy](operations/wazuh-active-response.md)
 - [Wazuh retention and alert tuning](operations/wazuh-retention.md)
 

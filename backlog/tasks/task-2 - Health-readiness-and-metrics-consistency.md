@@ -1,10 +1,10 @@
 ---
 id: TASK-2
 title: Health readiness and metrics consistency
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T08:40:20Z'
-updated_date: '2026-12-13T08:48:07Z'
+updated_date: '2026-12-13T09:25:00Z'
 labels:
   - sprint-1
   - module:platform
@@ -27,3 +27,9 @@ Remove /health,/ready endpoint duplication (backend/api/health.py vs backend/mai
 - [ ] #4 /metrics endpoint (Prometheus text) is documented in README or docs/INDEX/ops and covered by an automated test
 - [ ] #5 Automated tests cover /health, /ready success, and /ready failure (DB unavailable) without breaking existing clients
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Single source of truth: backend/api/health.py router (health/ready/metrics) included by main.py; removed duplicate inline handlers. Readiness checks DB always; checks Redis (ping) only when LINSEC_REDIS_URL is set (RQ backend), with explicit rationale in code/doc. Added not-ready + metrics tests; documented in README and docs/operations/platform-health.md.
+<!-- SECTION:NOTES:END -->

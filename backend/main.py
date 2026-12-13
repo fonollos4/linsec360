@@ -213,49 +213,10 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router, prefix=settings.api_prefix)
 
-    @app.get("/health", tags=["health"])
-    def health() -> dict:
-        return {
-            "status": "ok",
-            "service": settings.app_name,
-            "version": __version__,
-        }
+    # Root-level liveness/readiness/metrics are defined in one module.
+    from .api.health import router as health_router
 
-    @app.get("/ready", tags=["health"])
-    def ready():
-        from .db import database_is_ready
-
-        if not database_is_ready():
-            return _error(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "not_ready",
-                "database is not ready",
-            )
-        return {"status": "ready", "checks": {"database": "ok"}}
-
-    @app.get("/metrics", include_in_schema=False)
-    def metrics():
-        from fastapi.responses import PlainTextResponse
-        from sqlalchemy import func
-
-        from .db import session_scope
-
-        with session_scope() as db:
-            host_total = db.query(func.count(models.Host.id)).scalar() or 0
-            deployment_total = db.query(func.count(models.Deployment.id)).scalar() or 0
-            alert_total = db.query(func.count(models.Alert.id)).scalar() or 0
-        body = (
-            "# HELP linsec_hosts_total Inventory host count.\n"
-            "# TYPE linsec_hosts_total gauge\n"
-            f"linsec_hosts_total {host_total}\n"
-            "# HELP linsec_deployments_total Deployment count.\n"
-            "# TYPE linsec_deployments_total gauge\n"
-            f"linsec_deployments_total {deployment_total}\n"
-            "# HELP linsec_alerts_total Stored alert count.\n"
-            "# TYPE linsec_alerts_total gauge\n"
-            f"linsec_alerts_total {alert_total}\n"
-        )
-        return PlainTextResponse(body, media_type="text/plain")
+    app.include_router(health_router)
 
     @app.get("/", include_in_schema=False)
     def root() -> dict:

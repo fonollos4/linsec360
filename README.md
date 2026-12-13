@@ -73,6 +73,8 @@ endpoints. Replace `<IP>` with the address of the server.
 | --- | --- | --- |
 | LinSec360 UI | `https://<IP>:8444` | `http://<IP>:8081` |
 | API health | `http://<IP>:8080/health` | `http://<IP>:8082/health` |
+| API readiness | `http://<IP>:8080/ready` | `http://<IP>:8082/ready` |
+| API metrics (Prometheus) | `http://<IP>:8080/metrics` | `http://<IP>:8082/metrics` |
 | Wazuh Dashboard | `https://<IP>:443` | `https://<IP>:444` |
 | Wazuh Indexer | `<IP>:9200` | `<IP>:9201` |
 | Wazuh Manager API | `<IP>:55000` | `<IP>:55001` |
