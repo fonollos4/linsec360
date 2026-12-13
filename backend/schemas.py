@@ -363,6 +363,9 @@ class PlaybookDetail(PlaybookOut):
     content: str
 
 
+EXTRA_VAR_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+
+
 class DeploymentCreate(BaseModel):
     environment: str
     playbook: str
@@ -371,11 +374,18 @@ class DeploymentCreate(BaseModel):
     check_mode: bool = False
     extra_vars: dict[str, str] = Field(default_factory=dict)
 
-    @field_validator("environment", "playbook")
+    @field_validator("environment")
     @classmethod
-    def _not_empty(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("value must not be empty")
+    def _environment(cls, value: str) -> str:
+        if not IDENTIFIER.fullmatch(value):
+            raise ValueError("invalid environment identifier")
+        return value
+
+    @field_validator("playbook")
+    @classmethod
+    def _playbook(cls, value: str) -> str:
+        if not PLAYBOOK_FILENAME.fullmatch(value):
+            raise ValueError("playbook filename must end in .yml or .yaml")
         return value
 
     @field_validator("hosts")
@@ -397,6 +407,20 @@ class DeploymentCreate(BaseModel):
         if not IDENTIFIER.fullmatch(value):
             raise ValueError("invalid group name")
         return value
+
+    @field_validator("extra_vars")
+    @classmethod
+    def _extra_vars(cls, values: dict[str, str]) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for key, value in values.items():
+            if not EXTRA_VAR_KEY.fullmatch(key):
+                raise ValueError(f"invalid extra_vars key: {key!r}")
+            if "\0" in value or "\r" in value or "\n" in value:
+                raise ValueError(f"invalid extra_vars value for {key!r}")
+            if len(value) > 4096:
+                raise ValueError(f"extra_vars value too long for {key!r}")
+            cleaned[key] = value
+        return cleaned
 
 
 class DeploymentOut(BaseModel):

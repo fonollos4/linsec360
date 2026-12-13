@@ -271,6 +271,8 @@ def run_deployment(deployment_id: str) -> None:
             settings.artifacts_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             env_vars_path = _write_extra_vars(
                 {
+                    # User-supplied vars first; system-controlled values below win.
+                    **deployment.extra_vars,
                     "linsec_env": deployment.environment_name,
                     "linsec_config_dir": str(settings.config_dir),
                     "linsec_artifact_dir": str(settings.artifacts_dir),
@@ -283,7 +285,6 @@ def run_deployment(deployment_id: str) -> None:
                     "linsec_wazuh_manager_enrollment_port": (
                         settings.wazuh_manager_enrollment_port
                     ),
-                    **deployment.extra_vars,
                     # Injected last so a deployment payload cannot override the
                     # worker-owned callback credentials or native-tool tokens.
                     **_ingest_extra_vars(settings),

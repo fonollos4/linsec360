@@ -1,10 +1,10 @@
 ---
 id: TASK-3
 title: Security hardening pass
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T08:40:20Z'
-updated_date: '2026-12-13T08:49:41Z'
+updated_date: '2026-12-13T10:15:46Z'
 labels:
   - sprint-1
   - module:security
