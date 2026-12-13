@@ -9,12 +9,12 @@
 ## Progress
 | Sprint | Goal | Status | Done/Total | Notes |
 |---|---|---|---:|---|
-| 1 | Finish v1: harden, verify, document | Planned | 0/5 | Bootstrap |
+| 1 | Finish v1: harden, verify, document | In progress | 1/5 | TASK-1 done |
 
 ## Stories (Sprint 1)
 | ID | Title | Status | Owner | Notes |
 |---|---|---|---|---|
-| TASK-1 | Project baseline docs and tracking setup | To Do | @dev |  |
+| TASK-1 | Project baseline docs and tracking setup | Done | @scrum | README/INDEX linked; secrets not tracked |
 | TASK-2 | Health/readiness/metrics consistency and tests | To Do | @dev |  |
 | TASK-3 | Security hardening pass | To Do | @dev |  |
 | TASK-4 | Deployment and workflow verification | To Do | @dev |  |

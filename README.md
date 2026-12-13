@@ -7,6 +7,8 @@ control plane. The complete supported deployment is defined by
 
 Additional project documentation is indexed in [docs/INDEX.md](docs/INDEX.md).
 
+Product/plan tracking: [docs/PRD.md](docs/PRD.md), [docs/RELEASE_PLAN.md](docs/RELEASE_PLAN.md), [SPRINT.md](SPRINT.md).
+
 ## Current deployment model
 
 - Uyuni/Salt is **no longer part of the stack**. It was removed from Compose,

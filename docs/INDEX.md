@@ -1,5 +1,11 @@
 # LinSec360 documentation
 
+## Product & planning
+
+- [Product Requirements Document (PRD)](PRD.md)
+- [Release plan](RELEASE_PLAN.md)
+- [Sprint tracking](../SPRINT.md)
+
 ## Architecture
 
 - [Implementation plan](architecture/implementation-plan.md)

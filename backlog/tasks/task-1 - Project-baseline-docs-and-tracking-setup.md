@@ -1,10 +1,10 @@
 ---
 id: TASK-1
 title: Project baseline docs and tracking setup
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T08:40:09Z'
-updated_date: '2026-12-13T08:46:33Z'
+updated_date: '2026-12-13T08:55:09Z'
 labels:
   - sprint-1
   - module:platform
