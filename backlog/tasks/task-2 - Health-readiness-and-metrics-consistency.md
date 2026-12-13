@@ -4,6 +4,7 @@ title: Health readiness and metrics consistency
 status: To Do
 assignee: []
 created_date: '2026-12-13T08:40:20Z'
+updated_date: '2026-12-13T08:48:07Z'
 labels:
   - sprint-1
   - module:platform
@@ -15,13 +16,14 @@ ordinal: 2000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Ensure health/readiness/metrics endpoints are consistent and tested. /health returns service health, /ready checks DB/Redis readiness as appropriate, /metrics exposes Prometheus metrics. Resolve any duplication between main.py health and api/health router without breaking existing clients.
+Remove /health,/ready endpoint duplication (backend/api/health.py vs backend/main.py) and make health/readiness/metrics behavior consistent and documented. /ready currently checks DB only; confirm whether Redis readiness must be reported when queue backend is redis (RQ). Add tests for not-ready path. (Refs: FR-704, NFR-4)
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 /health endpoint returns 200 with expected payload
-- [ ] #2 /ready endpoint reflects dependency readiness (db/redis) and returns non-200 when not ready
-- [ ] #3 /metrics endpoint is exposed and documented
-- [ ] #4 Automated tests cover health and readiness behavior
+- [ ] #1 Single source of truth for /health and /ready (remove or wire unused backend/api/health.py; no divergent implementations)
+- [ ] #2 /health returns 200 with status/service/version payload; /ready returns 200 when DB is reachable and 503 with a structured error/not_ready payload when DB is unavailable
+- [ ] #3 /ready readiness scope is explicit: documents/checks DB dependency; if Redis/RQ is configured as queue backend, readiness behavior is documented (and checked or explicitly deferred with rationale in code/docs)
+- [ ] #4 /metrics endpoint (Prometheus text) is documented in README or docs/INDEX/ops and covered by an automated test
+- [ ] #5 Automated tests cover /health, /ready success, and /ready failure (DB unavailable) without breaking existing clients
 <!-- AC:END -->
