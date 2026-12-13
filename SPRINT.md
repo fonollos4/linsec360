@@ -29,3 +29,10 @@
 
 ## History
 - 2026-12-13: Project scanned. PRD/RELEASE_PLAN/SPRINT created. Backlog initialized. Sprint 1 planned.
+- 2026-12-13 Sprint 1 review (Finish v1: harden, verify, document): 5/5 stories Done (TASK-1..5). Blocked: none.
+  - TASK-1: README/INDEX linked to PRD/RELEASE_PLAN/SPRINT; no secrets tracked.
+  - TASK-2: single health router (/health,/ready,/metrics), /ready checks DB + Redis when RQ configured; 5 health tests, suite 178 passed.
+  - TASK-3: logout CSRF enforced; deployment/extra_vars validation hardened; user extra_vars cannot override system/injected vars (regression test added after QA reject); 11 security tests, suite 200 passed.
+  - TASK-4: deployment workflow verified (allowlist/--limit/cancel-retry/SSE/pagination/concurrency); orphan cleanup + enqueue-fail reset fixed; 22 deployment tests, suite 200 passed.
+  - TASK-5: ops docs added (backup/restore drill, upgrade/rollback, TLS/secrets, D-001 livepatch no-KernelCare).
+  Notable decisions: D-001 KernelCare excluded (native klp/canonical-livepatch/kpatch); Redis readiness is explicit (checked when RQ configured). Open: OQ-001..OQ-005 (product/ops).
