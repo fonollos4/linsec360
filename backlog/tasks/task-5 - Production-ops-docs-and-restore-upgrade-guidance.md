@@ -1,10 +1,10 @@
 ---
 id: TASK-5
 title: Production ops docs and restore/upgrade guidance
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T08:40:29Z'
-updated_date: '2026-12-13T08:50:01Z'
+updated_date: '2026-12-13T10:20:35Z'
 labels:
   - sprint-1
   - module:ops

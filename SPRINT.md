@@ -9,7 +9,7 @@
 ## Progress
 | Sprint | Goal | Status | Done/Total | Notes |
 |---|---|---|---:|---|
-| 1 | Finish v1: harden, verify, document | In progress | 3/5 | TASK-3 done |
+| 1 | Finish v1: harden, verify, document | In progress | 4/5 | TASK-5 done |
 
 ## Stories (Sprint 1)
 | ID | Title | Status | Owner | Notes |
@@ -17,8 +17,8 @@
 | TASK-1 | Project baseline docs and tracking setup | Done | @scrum | README/INDEX linked; secrets not tracked |
 | TASK-2 | Health/readiness/metrics consistency and tests | Done | @dev | Single health router; /ready checks DB+Redis(RQ); tests 178 pass |
 | TASK-3 | Security hardening pass | Done | @dev | CSRF/logout hardened; input validation; extra_vars override blocked; 11 tests |
-| TASK-4 | Deployment and workflow verification | To Do | @dev |  |
-| TASK-5 | Production ops docs (backup/restore/upgrade/TLS/secrets) | To Do | @dev |  |
+| TASK-4 | Deployment and workflow verification | In Progress | @dev |  |
+| TASK-5 | Production ops docs (backup/restore/upgrade/TLS/secrets) | Done | @scrum | ops docs added (backup/restore/upgrade/TLS/secrets/D-001) |
 
 ## Key decisions
 - D-001: KernelCare excluded; native livepatch only (klp/canonical-livepatch/kpatch).

@@ -17,6 +17,8 @@
 
 ## Operations
 
+- [Backup, restore, and restore drill](operations/backup-restore.md)
+- [Production operations (upgrade/rollback/TLS/secrets/livepatch)](operations/production-ops.md)
 - [Platform health, readiness, and metrics](operations/platform-health.md)
 - [Wazuh active response policy](operations/wazuh-active-response.md)
 - [Wazuh retention and alert tuning](operations/wazuh-retention.md)
