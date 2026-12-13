@@ -418,3 +418,245 @@ def test_worker_decrypts_password_into_private_temporary_inventory(
     assert "ansible_private_key_file" not in host_vars
     assert captured["inventory_mode"] == 0o600
     assert not captured["inventory_path"].exists()
+
+
+def test_unknown_playbook_is_rejected_with_404(client: TestClient, csrf_headers):
+    headers = csrf_headers()
+    create_host(client, headers)
+    response = client.post(
+        "/api/v1/deployments",
+        headers=headers,
+        json={
+            "environment": "production",
+            "playbook": "missing.yml",
+            "hosts": ["web01"],
+        },
+    )
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+def test_disallowed_playbook_is_rejected(client: TestClient, csrf_headers, queue):
+    headers = csrf_headers()
+    create_host(client, headers)
+    create_playbook(client, headers)
+    with session_scope() as db:
+        playbook = db.query(models.Playbook).filter(models.Playbook.filename == "custom.yml").one()
+        playbook.is_allowlisted = False
+
+    response = client.post(
+        "/api/v1/deployments",
+        headers=headers,
+        json={
+            "environment": "production",
+            "playbook": "custom.yml",
+            "hosts": ["web01"],
+        },
+    )
+    assert response.status_code == 400
+    assert "not allowlisted" in response.json()["error"]["message"].lower()
+    assert queue.enqueued == []
+
+
+def test_deployment_with_no_matching_targets_is_rejected(client: TestClient, csrf_headers):
+    headers = csrf_headers()
+    create_host(client, headers, groups=["web"])
+    create_playbook(client, headers)
+    response = client.post(
+        "/api/v1/deployments",
+        headers=headers,
+        json={
+            "environment": "production",
+            "playbook": "custom.yml",
+            "group": "db",
+        },
+    )
+    assert response.status_code == 400
+    assert "no hosts match" in response.json()["error"]["message"].lower()
+
+
+def test_cancel_queued_deployment_becomes_terminal_and_retry_queues_new_run(
+    client: TestClient, csrf_headers, queue
+):
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    assert created.status_code == 202
+    deployment_id = created.json()["id"]
+
+    cancelled = client.post(f"/api/v1/deployments/{deployment_id}/cancel", headers=headers)
+    assert cancelled.status_code == 200
+    body = cancelled.json()
+    assert body["status"] == "cancelled"
+    assert body["finished_at"] is not None
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "cancelled"
+        assert deployment.cancel_requested is True
+        assert all(target.status == "cancelled" for target in deployment.targets)
+        host = db.query(models.Host).filter(models.Host.name == "web01").one()
+        assert host.status == "pending"
+
+    retried = client.post(f"/api/v1/deployments/{deployment_id}/retry", headers=headers)
+    assert retried.status_code == 202
+    retry_body = retried.json()
+    assert retry_body["id"] != deployment_id
+    assert retry_body["status"] == "queued"
+    assert retry_body["target_hosts"] == ["web01"]
+    assert queue.enqueued[-1] == retry_body["id"]
+
+
+def test_cancel_terminal_and_retry_non_terminal_return_4xx(client: TestClient, csrf_headers, queue):
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        deployment.status = "succeeded"
+
+    cancel = client.post(f"/api/v1/deployments/{deployment_id}/cancel", headers=headers)
+    assert cancel.status_code == 400
+    assert "already succeeded" in cancel.json()["error"]["message"].lower()
+
+    retry = client.post(f"/api/v1/deployments/{deployment_id}/retry", headers=headers)
+    assert retry.status_code == 400
+    assert "only failed or cancelled" in retry.json()["error"]["message"].lower()
+
+
+def test_log_endpoint_missing_deployment_404_and_missing_log_empty(
+    client: TestClient, csrf_headers, queue
+):
+    headers = csrf_headers()
+    missing = client.get("/api/v1/deployments/does-not-exist/log")
+    assert missing.status_code == 404
+
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        Path(deployment.log_path).unlink(missing_ok=True)
+
+    response = client.get(f"/api/v1/deployments/{deployment_id}/log")
+    assert response.status_code == 200
+    assert response.text == ""
+
+
+def test_sse_stream_returns_events_and_log_for_terminal_deployment(client: TestClient, csrf_headers, queue):
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        deployment.status = "succeeded"
+        deployment.finished_at = deployment.created_at
+        Path(deployment.log_path).write_text("hello from ansible\n", encoding="utf-8")
+
+    with client.stream("GET", f"/api/v1/deployments/{deployment_id}/events/stream") as response:
+        assert response.status_code == 200
+        assert "text/event-stream" in response.headers["content-type"]
+        body = "".join(response.iter_text())
+
+    assert "event: deployment" in body
+    assert "deployment_queued" in body
+    assert "event: log" in body
+    assert "hello from ansible" in body
+    assert "event: done" in body
+    assert '"status": "succeeded"' in body
+
+
+def test_sse_stream_missing_deployment_returns_404(client: TestClient, csrf_headers):
+    csrf_headers()
+    response = client.get("/api/v1/deployments/does-not-exist/events/stream")
+    assert response.status_code == 404
+
+
+def test_environment_concurrency_limit_is_enforced(client: TestClient, csrf_headers, queue):
+    headers = csrf_headers()
+    first = _create_deployment(client, headers)
+    assert first.status_code == 202
+
+    create_playbook(client, headers, filename="other.yml")
+    second = client.post(
+        "/api/v1/deployments",
+        headers=headers,
+        json={
+            "environment": "production",
+            "playbook": "other.yml",
+            "hosts": ["web01"],
+        },
+    )
+    assert second.status_code == 400
+    assert "concurrency limit" in second.json()["error"]["message"].lower()
+
+
+def test_orphan_cleanup_marks_stale_deployments_failed_and_resets_hosts(
+    client: TestClient, csrf_headers, queue
+):
+    from datetime import UTC, datetime, timedelta
+    from backend.services.operations_service import cleanup_orphans
+
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        deployment.status = "running"
+        deployment.created_at = datetime.now(UTC) - timedelta(hours=2)
+        host = db.query(models.Host).filter(models.Host.name == "web01").one()
+        host.status = "deploying"
+
+    with session_scope() as db:
+        cleaned = cleanup_orphans(db)
+        assert cleaned == 1
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "failed"
+        assert "orphaned" in (deployment.error_message or "").lower()
+        assert all(target.status == "failed" for target in deployment.targets)
+        host = db.query(models.Host).filter(models.Host.name == "web01").one()
+        assert host.status == "error"
+        events = [event.event for event in deployment.events]
+        assert "deployment_orphan_cleaned" in events
+
+
+def test_worker_honors_cancel_requested_during_running_deployment(
+    client: TestClient, csrf_headers, monkeypatch
+):
+    headers = csrf_headers()
+    response = _create_deployment(client, headers)
+    deployment_id = response.json()["id"]
+
+    def fake_run(command, **kwargs):
+        with session_scope() as db:
+            deployment = db.get(models.Deployment, deployment_id)
+            assert deployment is not None
+            deployment.cancel_requested = True
+        kwargs["stdout"].write("running then cancelled\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(
+        "backend.workers.deployment_worker.ssh_service.ensure_keypair",
+        lambda: None,
+    )
+    monkeypatch.setattr("backend.workers.deployment_worker.subprocess.run", fake_run)
+
+    from backend.workers.deployment_worker import run_deployment
+
+    run_deployment(deployment_id)
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "cancelled"
+        assert deployment.cancelled_at is not None
+        assert all(target.status == "cancelled" for target in deployment.targets)
+        host = db.query(models.Host).filter(models.Host.name == "web01").one()
+        assert host.status == "pending"

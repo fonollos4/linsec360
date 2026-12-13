@@ -125,6 +125,10 @@ def cleanup_orphans(db: Session) -> int:
         for target in deployment.targets:
             if target.status in {"pending", "running"}:
                 target.status = "failed"
+            if target.host_id is not None:
+                host = db.get(models.Host, target.host_id)
+                if host is not None and host.status == "deploying":
+                    host.status = "error"
     db.commit()
     return len(orphaned)
 

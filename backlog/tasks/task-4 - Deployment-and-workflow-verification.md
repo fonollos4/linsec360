@@ -1,10 +1,10 @@
 ---
 id: TASK-4
 title: Deployment and workflow verification
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T08:40:29Z'
-updated_date: '2026-12-13T08:49:50Z'
+updated_date: '2026-12-13T10:41:21Z'
 labels:
   - sprint-1
   - module:automation

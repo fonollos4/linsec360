@@ -169,6 +169,12 @@ def create_deployment(
         deployment.status = "failed"
         deployment.finished_at = _now()
         deployment.error_message = "unable to enqueue deployment"
+        for target in deployment.targets:
+            target.status = "failed"
+            if target.host_id is not None:
+                host = db.get(models.Host, target.host_id)
+                if host is not None and host.status == "deploying":
+                    host.status = "error"
         deployment.events.append(
             models.DeploymentEvent(
                 level="error",
