@@ -99,8 +99,29 @@ def test_openscap_playbook_installs_the_scanner_for_the_distribution():
     # The data stream is shipped by the controller; no SSG package is required
     # on the target.
     assert "ssg-" not in packages
-    assert play["vars"]["openscap_profile"] == (
+    assert play["vars"]["openscap_default_profile"] == (
         "{{ 'cis_rhel.xml' if ansible_os_family == 'RedHat' else 'cis_ubuntu.xml' }}"
+    )
+    assert play["vars"]["openscap_profile"] == "{{ openscap_default_profile }}"
+
+
+def test_openscap_playbook_accepts_a_filename_or_a_profile_id():
+    play, tasks, _ = _openscap_playbook()
+    variables = play["vars"]
+
+    # The UI feeds back the profile stored by the previous scan: a bundled
+    # filename or an XCCDF profile id. Both must resolve without breaking the
+    # data stream lookup.
+    assert "endswith('.xml')" in variables["openscap_profile_file"]
+    assert "startswith('xccdf_')" in variables["openscap_profile_id"]
+    assert "openscap_default_profile" in variables["openscap_profile_file"]
+    assert "openscap_default_profile_id" in variables["openscap_profile_id"]
+
+    ingest = next(
+        task for task in tasks if task.get("name") == "Send the ARF result to LinSec360"
+    )
+    assert ingest["ansible.builtin.uri"]["body"]["profile"] == (
+        "{{ openscap_profile_id }}"
     )
 
 

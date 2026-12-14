@@ -9,6 +9,11 @@
   vars:
     linsec_config_dir: "{{ playbook_dir ~ '/../../config' }}"
     openscap_profile: xccdf_org.ssgproject.content_profile_standard
+    # The UI reuses the profile stored by the last scan, which may be a data
+    # stream filename. oscap only accepts an XCCDF profile id.
+    openscap_profile_id: >-
+      {{ openscap_profile if openscap_profile.startswith('xccdf_')
+         else 'xccdf_org.ssgproject.content_profile_standard' }}
     openscap_log_dir: /var/log/linsec360
     openscap_after_xml: "{{ openscap_log_dir }}/oscap-after.xml"
     openscap_ingest_url: ""
@@ -36,7 +41,7 @@
         body_format: json
         body:
           host_name: "{{ inventory_hostname }}"
-          profile: "{{ openscap_profile }}"
+          profile: "{{ openscap_profile_id }}"
           content: "{{ openscap_after_file.content | b64decode }}"
         status_code: [200, 201]
       delegate_to: localhost

@@ -5,6 +5,10 @@
 #     playbooks/openscap-scan.yml --limit rhel9 \
 #     -e openscap_profile=cis_rhel.xml
 #
+# `openscap_profile` accepts either a bundled data stream filename or an
+# XCCDF profile id (what the API stores after a scan), so the UI can feed the
+# last profile back without breaking the file lookup.
+#
 # The bundled profiles are the official distro SCAP data streams downloaded by
 # /api/v1/compliance/profiles/refresh. This playbook never builds or edits SCAP
 # XML: it installs the scanner for the target distribution, copies the data
@@ -20,17 +24,26 @@
   vars:
     openscap_config_dir: "{{ linsec_config_dir | default(playbook_dir ~ '/../../config') }}"
     openscap_artifact_dir: "{{ linsec_artifact_dir | default(playbook_dir ~ '/../../artifacts') }}"
-    # Extra vars (the UI profile selector) override play vars, so this must
-    # never reference openscap_profile itself: that would recurse forever.
-    openscap_profile: "{{ 'cis_rhel.xml' if ansible_os_family == 'RedHat' else 'cis_ubuntu.xml' }}"
-    openscap_profile_source: "{{ openscap_config_dir }}/openscap/profiles/{{ openscap_profile }}"
+    # `openscap_profile` is the operator/UI input. It is either a bundled data
+    # stream filename (cis_ubuntu.xml, ...) or an XCCDF profile id
+    # (xccdf_org.ssgproject...): both are resolved below without referencing
+    # themselves (extra vars already outrank these play vars).
+    openscap_default_profile: >-
+      {{ 'cis_rhel.xml' if ansible_os_family == 'RedHat' else 'cis_ubuntu.xml' }}
     openscap_default_profile_id: >-
       {{ 'xccdf_org.ssgproject.content_profile_cis_server_l1'
          if ansible_os_family == 'RedHat'
          else 'xccdf_org.ssgproject.content_profile_cis_level1_server' }}
-    openscap_profile_id: "{{ openscap_default_profile_id }}"
+    openscap_profile: "{{ openscap_default_profile }}"
+    openscap_profile_file: >-
+      {{ openscap_profile if openscap_profile.endswith('.xml')
+         else openscap_default_profile }}
+    openscap_profile_id: >-
+      {{ openscap_profile if openscap_profile.startswith('xccdf_')
+         else openscap_default_profile_id }}
+    openscap_profile_source: "{{ openscap_config_dir }}/openscap/profiles/{{ openscap_profile_file }}"
     openscap_results_dir: /var/tmp/linsec-openscap
-    openscap_datastream_file: "{{ openscap_results_dir }}/{{ openscap_profile }}"
+    openscap_datastream_file: "{{ openscap_results_dir }}/{{ openscap_profile_file }}"
     openscap_result_path: "{{ openscap_results_dir }}/{{ inventory_hostname }}-arf.xml"
     openscap_ingest_url: ""
     openscap_api_token: ""
@@ -83,6 +96,30 @@
           - openscap_profile_id | length > 0
         fail_msg: "No usable XCCDF profile id was found for {{ openscap_profile }}."
 
+    # oscap exits 1 with a terse "profile not found" when the id does not
+    # belong to the selected data stream; fail earlier with the file name.
+    - name: Check that the profile id is declared in the data stream
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -qF
+          - 'id="{{ openscap_profile_id }}"'
+          - "{{ openscap_datastream_file }}"
+      register: openscap_profile_check
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Fail clearly when the profile id is missing from the data stream
+      ansible.builtin.assert:
+        that:
+          - openscap_profile_check.rc == 0
+        fail_msg: >-
+          Profile {{ openscap_profile_id }} is not declared in
+          {{ openscap_profile_file }}. Pick a profile bundled with this data
+          stream (see /api/v1/compliance/profiles/catalog).
+      when: not ansible_check_mode
+
     - name: Run the OpenSCAP XCCDF evaluation
       ansible.builtin.command: >-
         oscap xccdf eval
@@ -120,7 +157,7 @@
         body_format: json
         body:
           host_name: "{{ inventory_hostname }}"
-          profile: "{{ openscap_profile }}"
+          profile: "{{ openscap_profile_id }}"
           content: "{{ openscap_result_file.content | b64decode }}"
         status_code: [200, 201]
       delegate_to: localhost

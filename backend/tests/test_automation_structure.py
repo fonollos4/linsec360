@@ -76,6 +76,7 @@ def test_openscap_role_audits_before_and_after_remediation():
         _read(TASKENGINE / "roles/hardening_openscap/defaults/main.yml")
     )
     assert defaults["openscap_log_dir"] == "/var/log/linsec360"
+    assert defaults["openscap_profile_id"] == "{{ openscap_profile }}"
 
     before = _task_by_name(tasks, "Run the initial OpenSCAP audit")
     after = _task_by_name(tasks, "Re-scan the host after remediation")
@@ -83,12 +84,27 @@ def test_openscap_role_audits_before_and_after_remediation():
         command = task["ansible.builtin.command"]["cmd"]
         xml_var = f"openscap_{prefix}_xml"
         html_var = f"openscap_{prefix}_html"
-        assert "oscap xccdf eval --profile" in command
+        assert "oscap xccdf eval --profile {{ openscap_profile_id }}" in command
         assert f"--results {{{{ {xml_var} }}}}" in command
         assert f"--report {{{{ {html_var} }}}}" in command
         assert defaults[xml_var] == f"{{{{ openscap_log_dir }}}}/oscap-{prefix}.xml"
         assert defaults[html_var] == f"{{{{ openscap_log_dir }}}}/oscap-{prefix}.html"
         assert task["failed_when"].endswith("not in [0, 2]")
+
+
+def test_compliance_remediation_never_passes_a_filename_as_profile_id():
+    # The UI reuses the profile stored by the previous scan, which may be a
+    # data stream filename; oscap only accepts an XCCDF profile id.
+    for filename in ("openscap-remediate.yml", "compliance-verify.yml"):
+        play = yaml.safe_load(_read(TASKENGINE / "playbooks" / filename))[0]
+        assert "startswith('xccdf_')" in play["vars"]["openscap_profile_id"]
+        assert "profile: \"{{ openscap_profile_id }}\"" in _read(
+            TASKENGINE / "playbooks" / filename
+        )
+    remediate = yaml.safe_load(
+        _read(TASKENGINE / "playbooks/openscap-remediate.yml")
+    )[0]
+    assert remediate["roles"][0]["role"] == "hardening_openscap"
 
 
 def test_openscap_remediation_excludes_ssh_and_wazuh_ports():

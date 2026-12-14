@@ -18,7 +18,9 @@ from ..schemas import (
     ComplianceScanOut,
 )
 
-MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
+# ARF reports embed the evaluated data stream next to the results: the bundled
+# RHEL stream alone is ~29 MB, so a 25 MB cap could never accept its ARF.
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 RESULT_ALIASES = {
     "pass": "pass",
     "fail": "fail",
@@ -26,9 +28,13 @@ RESULT_ALIASES = {
     "unknown": "unknown",
     "notapplicable": "not_applicable",
     "notchecked": "not_checked",
+    # oscap emits `notselected` for every rule outside the evaluated profile.
+    "notselected": "not_selected",
+    "not_selected": "not_selected",
     "informational": "informational",
     "fixed": "fixed",
 }
+ACCEPTED_ROOTS = {"Benchmark", "TestResult", "asset-report-collection"}
 
 
 def _local(tag: str) -> str:
@@ -38,9 +44,29 @@ def _local(tag: str) -> str:
 def _child_text(element: ElementTree.Element, name: str) -> str | None:
     for child in element:
         if _local(child.tag) == name:
-            text = (child.text or "").strip()
+            # SSG descriptions/fixtexts wrap their text in XHTML elements, so
+            # the direct .text is usually just the first word ("The").
+            text = "".join(child.itertext()).strip()
             return text or None
     return None
+
+
+def _profile_id(test_result: ElementTree.Element) -> str | None:
+    """Return the evaluated XCCDF profile, never the test-result id."""
+    profile = test_result.get("profile")
+    if profile:
+        return profile
+    for child in test_result:
+        if _local(child.tag) == "profile":
+            return child.get("idref") or child.get("id")
+    return None
+
+
+def _clip(value: str | None, size: int) -> str | None:
+    """Keep stored metadata within its database column size."""
+    if value is None or len(value) <= size:
+        return value
+    return value[:size]
 
 
 def _iter_local(root: ElementTree.Element, name: str):
@@ -70,21 +96,31 @@ def parse_xccdf(content: str | bytes, *, profile_hint: str | None = None) -> dic
     Both plain XCCDF results and ARF (Asset Reporting Format) wrappers are
     accepted because ``oscap xccdf eval --results`` can emit either.
     """
+    content_bytes = (
+        content.encode("utf-8") if isinstance(content, str) else content
+    )
+    # ElementTree expands internal entities (billion laughs), so a hostile
+    # report could exhaust memory. OpenSCAP results never need a DTD.
+    if b"<!DOCTYPE" in content_bytes or b"<!ENTITY" in content_bytes:
+        raise DomainError(
+            "OpenSCAP XML must not contain a DOCTYPE or ENTITY declaration"
+        )
     try:
-        root = ElementTree.fromstring(content)
+        root = ElementTree.fromstring(content_bytes)
     except ElementTree.ParseError as exc:
+        raise DomainError(f"invalid OpenSCAP XML: {exc}") from exc
+    except (UnicodeError, ValueError, LookupError) as exc:
         raise DomainError(f"invalid OpenSCAP XML: {exc}") from exc
 
     metadata = _rule_metadata(root)
     test_results = list(_iter_local(root, "TestResult"))
+    if not test_results and _local(root.tag) not in ACCEPTED_ROOTS:
+        raise DomainError(
+            "content is not an OpenSCAP XCCDF or ARF report"
+        )
     test_result = test_results[-1] if test_results else root
 
-    profile = (
-        test_result.get("profile")
-        or test_result.get("id")
-        or profile_hint
-        or "default"
-    )
+    profile = _profile_id(test_result) or profile_hint or "default"
     explicit_score: float | None = None
     for element in test_result:
         if _local(element.tag) == "score":
@@ -109,22 +145,27 @@ def parse_xccdf(content: str | bytes, *, profile_hint: str | None = None) -> dic
         rule = metadata.get(rule_id, {})
         findings.append(
             {
-                "rule_id": rule_id,
-                "title": rule.get("title") or rule_id,
+                "rule_id": _clip(rule_id, 255),
+                "title": _clip(rule.get("title") or rule_id, 512),
                 "result": normalized,
-                "severity": element.get("severity") or rule.get("severity"),
+                "severity": _clip(
+                    element.get("severity") or rule.get("severity"), 32
+                ),
                 "description": rule.get("description"),
                 "remediation": rule.get("remediation"),
             }
         )
 
-    score = explicit_score
-    if score is None:
-        evaluated = passed + failed
-        score = (passed / evaluated * 100) if evaluated else None
+    evaluated = passed + failed
+    # oscap reports 0.0 when nothing was scored (all rules notapplicable or
+    # notselected, e.g. distro content that does not match the host). Showing
+    # 0% compliance for that is a synthetic zero: report an unknown score.
+    score = explicit_score if evaluated else None
+    if score is None and evaluated:
+        score = passed / evaluated * 100
 
     return {
-        "profile": profile,
+        "profile": _clip(profile, 255),
         "score": round(score, 2) if score is not None else None,
         "passed": passed,
         "failed": failed,

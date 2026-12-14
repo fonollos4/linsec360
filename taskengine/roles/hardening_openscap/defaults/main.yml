@@ -3,11 +3,14 @@
 # in your environment. The audit command itself is deliberately unchanged:
 # oscap xccdf eval --profile <profile> --results <xml> --report <html> <ds>
 openscap_profile: xccdf_org.ssgproject.content_profile_standard
+# The XCCDF profile id passed to oscap. Playbooks may receive a data stream
+# filename from the UI, so they override this with the resolved id.
+openscap_profile_id: "{{ openscap_profile }}"
 openscap_datastream: ''
 openscap_datastream_dirs:
   - /usr/share/xml/scap/ssg/content
 openscap_datastream_pattern: '*-ds.xml'
-openscap_result_id: "xccdf_org.open-scap_testresult_{{ openscap_profile }}"
+openscap_result_id: "xccdf_org.open-scap_testresult_{{ openscap_profile_id }}"
 
 openscap_packages_redhat:
   - openscap-scanner
