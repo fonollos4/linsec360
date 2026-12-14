@@ -172,9 +172,9 @@ def create_deployment(
         for target in deployment.targets:
             target.status = "failed"
             if target.host_id is not None:
-                host = db.get(models.Host, target.host_id)
-                if host is not None and host.status == "deploying":
-                    host.status = "error"
+                target_host = db.get(models.Host, target.host_id)
+                if target_host is not None and target_host.status == "deploying":
+                    target_host.status = "error"
         deployment.events.append(
             models.DeploymentEvent(
                 level="error",

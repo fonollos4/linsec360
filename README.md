@@ -240,6 +240,9 @@ the deployment worker.
 
 ## Development checks
 
+Work happens on the `dev` branch; `main` is protected and never pushed to
+directly (D-006).
+
 ```bash
 python3 -m pytest backend/tests -q
 npm run build --prefix web

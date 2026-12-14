@@ -10,11 +10,12 @@ Deliver a production-operable LinSec360 v1: secure, auditable Linux fleet orches
 
 | Story | Module | Summary |
 |---|---|---|
-| TASK-1 | platform | Project baseline: PRD/RELEASE_PLAN/SPRINT/backlog, README/INDEX alignment, branch/workflow notes |
-| TASK-2 | platform | Health/readiness/metrics consistency and tests |
-| TASK-3 | security | Security hardening pass (auth/RBAC/CSRF/validation/secret hygiene) with fixes + tests |
-| TASK-4 | automation | Deployment & workflow verification (queue/cancel/retry/SSE/logs/limits) with fixes + tests |
-| TASK-5 | ops | Production ops: backup/restore drill, upgrade path, TLS/secrets model docs |
+| TASK-6 | platform | Project baseline: PRD/RELEASE_PLAN/SPRINT/backlog and README/INDEX alignment |
+| TASK-7 | platform | Health/readiness/metrics consistency and tests |
+| TASK-8 | security | Security hardening pass: auth, RBAC, CSRF, validation, secret hygiene |
+| TASK-9 | automation | Deployment and workflow verification: queue, cancel, retry, SSE, logs, limits |
+| TASK-10 | ops | Production ops: backup/restore drill, upgrade path, TLS/secrets model docs |
+| TASK-11 | platform | Verify core workflows end-to-end (FR-100..600) and record evidence |
 
 ## Out of scope (defer)
 - New feature surfaces beyond existing workflows (HA cluster, new integrations).
