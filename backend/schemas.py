@@ -233,6 +233,8 @@ class SSHTestOut(BaseModel):
     fingerprint_changed: bool = False
     detected_os: str | None = None
     message: str
+    # Bounded, redacted SSH diagnostics returned only when the test fails.
+    output: str | None = None
 
 
 class HostConnectionTestRequest(BaseModel):
@@ -254,6 +256,8 @@ class HostConnectionTestRequest(BaseModel):
         if value is None:
             return None
         secret = value.get_secret_value()
+        if not secret:
+            return None
         if any(character in secret for character in ("\x00", "\r", "\n")):
             raise ValueError("password must be a single line")
         return value

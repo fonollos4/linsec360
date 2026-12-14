@@ -819,7 +819,8 @@ function Hosts() {
       ansible_user: form.ansible_user,
       ansible_port: form.ansible_port,
       ssh_key_reference: form.ssh_key_reference,
-      ansible_password: form.ansible_password.trim() || undefined,
+      // A password is sent verbatim: trimming could silently change it.
+      ansible_password: form.ansible_password === '' ? undefined : form.ansible_password,
     }),
     onSuccess: async (host) => {
       setNotice(`${host.name} ajouté à l’inventaire Ansible.`)
@@ -850,7 +851,7 @@ function Hosts() {
       ip: form.ip,
       ansible_user: form.ansible_user,
       ansible_port: form.ansible_port,
-      password: form.ansible_password.trim() || undefined,
+      password: form.ansible_password === '' ? undefined : form.ansible_password,
     }),
     onMutate: () => setTestResult({ state: 'testing', message: 'Connexion et détection OS en cours…' }),
     onSuccess: (result) => setTestResult({

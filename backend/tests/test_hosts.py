@@ -848,14 +848,16 @@ def test_precreate_connection_test_uses_the_provided_password(
 
     def fake_password_connection(**kwargs):
         captured.update(kwargs)
-        return True
+        return True, ""
 
     def fake_detect(**kwargs):
         captured.setdefault("detect", kwargs)
         return "Debian"
 
     monkeypatch.setattr(
-        hosts_api.ssh_service, "test_password_connection", fake_password_connection
+        hosts_api.ssh_service,
+        "test_password_connection_output",
+        fake_password_connection,
     )
     monkeypatch.setattr(
         hosts_api.ssh_service,
@@ -883,6 +885,40 @@ def test_precreate_connection_test_uses_the_provided_password(
     assert "temporary-secret" not in response.text
     audit = client.get("/api/v1/audit?limit=20", headers=headers)
     assert "temporary-secret" not in audit.text
+
+
+def test_precreate_connection_test_returns_redacted_password_diagnostics(
+    client: TestClient, csrf_headers, monkeypatch
+):
+    headers = csrf_headers()
+    monkeypatch.setattr(
+        hosts_api.ssh_service,
+        "test_password_connection_output",
+        lambda **kwargs: (
+            False,
+            "Permission denied (publickey,password). "
+            + kwargs["password"],
+        ),
+    )
+    monkeypatch.setattr(
+        hosts_api.ssh_service, "detect_distribution", lambda **kwargs: None
+    )
+
+    response = client.post(
+        "/api/v1/hosts/test-connection",
+        headers=headers,
+        json={
+            "name": "candidate03",
+            "ip": "10.0.0.81",
+            "ansible_user": "olougbegnon",
+            "password": "temporary-secret",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reachable"] is False
+    assert "Permission denied" in response.json()["message"]
+    assert "temporary-secret" not in response.text
 
 
 def test_ssh_key_reference_is_persisted_and_exported_to_inventory(

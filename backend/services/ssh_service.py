@@ -392,7 +392,9 @@ def _password_ssh_output(
         return False, ""
     else:
         output = (result.stdout + "\n" + result.stderr).strip()
-        return result.returncode == 0, output
+        # Defensive: SSH never echoes the password, but diagnostics must not
+        # leak it if a tool ever does.
+        return result.returncode == 0, output.replace(password, "***")
     finally:
         if write_fd is not None:
             os.close(write_fd)
@@ -422,6 +424,24 @@ def _password_ssh(
     return reachable
 
 
+def test_password_connection_output(
+    *,
+    ip: str,
+    port: int,
+    user: str,
+    password: str,
+    known_hosts_entry: str,
+) -> tuple[bool, str]:
+    return _password_ssh_output(
+        ip=ip,
+        port=port,
+        user=user,
+        password=password,
+        known_hosts_entry=known_hosts_entry,
+        remote_command="true",
+    )
+
+
 def test_password_connection(
     *,
     ip: str,
@@ -430,14 +450,14 @@ def test_password_connection(
     password: str,
     known_hosts_entry: str,
 ) -> bool:
-    return _password_ssh(
+    reachable, _ = test_password_connection_output(
         ip=ip,
         port=port,
         user=user,
         password=password,
         known_hosts_entry=known_hosts_entry,
-        remote_command="true",
     )
+    return reachable
 
 
 def install_public_key_with_password(

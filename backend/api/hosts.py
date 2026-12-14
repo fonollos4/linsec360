@@ -395,15 +395,17 @@ def test_connection_before_create(
         payload.password.get_secret_value() if payload.password is not None else None
     )
     if password is not None:
-        reachable = ssh_service.test_password_connection(
+        reachable, output = ssh_service.test_password_connection_output(
             ip=payload.ip,
             port=payload.ansible_port,
             user=payload.ansible_user,
             password=password,
             known_hosts_entry="",
         )
-        output = "" if reachable else "SSH password authentication failed"
-        message = "Reachable" if reachable else "SSH connection failed"
+        output = output.replace(password, "***") if password else output
+        if reachable:
+            output = ""
+        message = "Reachable" if reachable else "SSH password authentication failed"
     else:
         reachable, output, message = ssh_service.test_connection(
             host_name=payload.name,
@@ -570,14 +572,16 @@ def test_host_ssh(
         except IntegrationUnavailable:
             password = None
     if password is not None:
-        reachable = ssh_service.test_password_connection(
+        reachable, output = ssh_service.test_password_connection_output(
             ip=host.ip,
             port=host.ansible_port,
             user=host.ansible_user,
             password=password,
             known_hosts_entry="",
         )
-        output = "SSH password authentication failed"
+        output = output.replace(password, "***") if password else output
+        if reachable:
+            output = ""
         message = "SSH password authentication successful"
     else:
         reachable, output, message = ssh_service.test_connection(
@@ -598,6 +602,7 @@ def test_host_ssh(
             ip=host.ip,
             ansible_user=host.ansible_user,
             ansible_port=host.ansible_port,
+            password=password,
         )
         if detected_os:
             host.os = detected_os
