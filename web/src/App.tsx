@@ -433,10 +433,30 @@ function Modal({ eyebrow, title, description, onClose, children }: {
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current()
+      if (event.key === 'Escape') {
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      if (!focusable.length) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
     document.addEventListener('keydown', handleKeyDown)
-    dialogRef.current?.querySelector<HTMLElement>('input, select, textarea, button, a[href]')?.focus()
+    const body = dialogRef.current?.querySelector<HTMLElement>('.modal-body')
+    const initialTarget = body?.querySelector<HTMLElement>('input, select, textarea, button, a[href]')
+      ?? dialogRef.current?.querySelector<HTMLElement>('button')
+    initialTarget?.focus()
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
@@ -568,7 +588,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
             <h1>Connexion</h1>
             <p className="login-sub">Authentifiez-vous pour accéder au centre de sécurité.</p>
           </div>
-          {error && <div className="alert error">{error}</div>}
+          {error && <div className="alert error" role="alert">{error}</div>}
           <label>Utilisateur<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label>
           <label>Mot de passe<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>
           <button className="primary" disabled={login.isPending}>{login.isPending ? 'Connexion…' : 'Se connecter'}</button>
@@ -1132,10 +1152,10 @@ function Hosts() {
       <article className="panel">
         <div className="panel-heading"><div><p className="eyebrow">Parc</p><h2>Serveurs enregistrés</h2></div><span className="badge muted">{formatNumber(data.length)} hôte(s)</span></div>
         <div className="filter-bar">
-          <label><Search /> <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher hôte, IP, groupe, OS…" /></label>
-          <select value={environmentFilter} onChange={(event) => setEnvironmentFilter(event.target.value)}><option value="">Tous les environnements</option>{environments.map((value) => <option key={value}>{value}</option>)}</select>
-          <select value={osFilter} onChange={(event) => setOsFilter(event.target.value)}><option value="">Tous les OS</option>{operatingSystems.map((value) => <option key={value}>{value}</option>)}</select>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous les statuts</option><option value="reachable">Joignable</option><option value="failed">En échec</option><option value="secured">Sécurisé</option><option value="pending">En attente</option></select>
+          <label><Search /> <input aria-label="Rechercher un hôte" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher hôte, IP, groupe, OS…" /></label>
+          <select aria-label="Filtrer par environnement" value={environmentFilter} onChange={(event) => setEnvironmentFilter(event.target.value)}><option value="">Tous les environnements</option>{environments.map((value) => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filtrer par système d’exploitation" value={osFilter} onChange={(event) => setOsFilter(event.target.value)}><option value="">Tous les OS</option>{operatingSystems.map((value) => <option key={value}>{value}</option>)}</select>
+          <select aria-label="Filtrer par statut" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous les statuts</option><option value="reachable">Joignable</option><option value="failed">En échec</option><option value="secured">Sécurisé</option><option value="pending">En attente</option></select>
         </div>
         {canManageHosts && selectedCount > 0 && (
           <div className="bulk-actions">
@@ -1182,6 +1202,23 @@ function HostTerminal({ host, onClose }: { host: Host; onClose: () => void }) {
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose }, [onClose])
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      // Let the shell/vim/less inside xterm receive Escape.
+      if (event.target instanceof Element && event.target.closest('.terminal-surface')) return
+      if (event.key === 'Escape') onCloseRef.current()
+    }
+    document.addEventListener('keydown', handleKey)
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', handleKey)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [])
 
   const sendResize = () => {
     const term = termRef.current
@@ -1319,7 +1356,7 @@ function HostTerminal({ host, onClose }: { host: Host; onClose: () => void }) {
 
   return (
     <div className="drawer-backdrop" role="presentation" onClick={onClose}>
-      <aside className={`terminal-drawer${expanded ? ' expanded' : ''}`} onClick={(event) => event.stopPropagation()}>
+      <aside className={`terminal-drawer${expanded ? ' expanded' : ''}`} role="dialog" aria-modal="true" aria-label={`Terminal interactif ${host.name}`} onClick={(event) => event.stopPropagation()}>
         <header className="terminal-header">
           <div className="terminal-title">
             <Terminal size={19} />
@@ -1423,13 +1460,13 @@ function HostDetail() {
       <div className="metrics-grid three">
         <StatCard label="Conformité OpenSCAP" item={{ value: currentPosture?.compliance?.score ?? null, status: currentPosture?.compliance ? 'ok' : 'unknown' }} icon={ShieldCheck} tone="success" suffix="%" />
         <StatCard label="Agent Wazuh" item={{ value: currentPosture?.agent ? 1 : 0, status: currentPosture?.agent?.status === 'active' ? 'ok' : 'unknown' }} icon={Radar} tone="cyan" hint={currentPosture?.agent?.status ?? 'aucun agent'} />
-        <StatCard label="Correctifs en attente" item={{ value: pendingFindings.length, status: pendingFindings.length ? 'stale' : 'ok' }} icon={Boxes} tone={pendingFindings.length ? 'warning' : 'success'} hint={rebootRequired ? 'redémarrage requis' : 'pas de redémarrement'} />
+        <StatCard label="Correctifs en attente" item={{ value: pendingFindings.length, status: pendingFindings.length ? 'stale' : 'ok' }} icon={Boxes} tone={pendingFindings.length ? 'warning' : 'success'} hint={rebootRequired ? 'redémarrage requis' : 'pas de redémarrage'} />
       </div>
 
       {terminalOpen && <HostTerminal host={current} onClose={() => setTerminalOpen(false)} />}
 
       <article className="panel">
-        <div className="panel-heading"><div><p className="eyebrow">Agents & prérequis</p><h2>Connectivité et prerequisites</h2></div><StatusBadge value={current.ssh_status} /></div>
+        <div className="panel-heading"><div><p className="eyebrow">Agents & prérequis</p><h2>Connectivité et prérequis</h2></div><StatusBadge value={current.ssh_status} /></div>
         <div className="detail-grid">
           <div><span>Utilisateur Ansible</span><strong>{current.ansible_user}</strong></div>
           <div><span>Référence de clé</span><strong>{current.ssh_key_reference}</strong></div>
@@ -1597,9 +1634,9 @@ function Deployments() {
         <div className="panel-heading">
           <div><p className="eyebrow">Historique</p><h2>Exécutions Ansible</h2></div>
           <div className="segmented">
-            <button className={filter === 'all' ? 'active' : ''} onClick={() => changeFilter('all')}>Toutes</button>
-            <button className={filter === 'active' ? 'active' : ''} onClick={() => changeFilter('active')}>En cours</button>
-            <button className={filter === 'finished' ? 'active' : ''} onClick={() => changeFilter('finished')}>Terminées</button>
+            <button aria-pressed={filter === 'all'} className={filter === 'all' ? 'active' : ''} onClick={() => changeFilter('all')}>Toutes</button>
+            <button aria-pressed={filter === 'active'} className={filter === 'active' ? 'active' : ''} onClick={() => changeFilter('active')}>En cours</button>
+            <button aria-pressed={filter === 'finished'} className={filter === 'finished' ? 'active' : ''} onClick={() => changeFilter('finished')}>Terminées</button>
           </div>
         </div>
         <DataTable
@@ -1636,6 +1673,27 @@ function DeploymentDetail() {
   const { data: job, isLoading, isError } = useQuery({ queryKey: ['deployment', deploymentId], queryFn: () => api.deployment(deploymentId), refetchInterval: (query) => ['queued', 'running'].includes(query.state.data?.status ?? '') ? 2000 : false })
   const events = useQuery({ queryKey: ['deployment-events', deploymentId], queryFn: () => api.deploymentEvents(deploymentId), refetchInterval: job?.status === 'running' || job?.status === 'queued' ? 2000 : false })
   const log = useQuery({ queryKey: ['deployment-log', deploymentId], queryFn: () => api.deploymentLog(deploymentId), refetchInterval: job?.status === 'running' || job?.status === 'queued' ? 2000 : false })
+  const client = useQueryClient()
+  const refreshedStatus = useRef<string | null>(null)
+  const jobStatus = job?.status
+  // Once the job reaches a terminal state, refresh the views that depend on it.
+  useEffect(() => {
+    if (!jobStatus || !TERMINAL_DEPLOYMENT_STATUSES.has(jobStatus)) return
+    const marker = `${deploymentId}:${jobStatus}`
+    if (refreshedStatus.current === marker) return
+    refreshedStatus.current = marker
+    for (const queryKey of [
+      ['deployments'],
+      ['kpis'],
+      ['hosts'],
+      ['host-posture'],
+      ['patch-findings'],
+      ['compliance'],
+      ['compliance-summary'],
+    ]) {
+      void client.invalidateQueries({ queryKey })
+    }
+  }, [client, deploymentId, jobStatus])
   if (isLoading) return <Loading label="Chargement du déploiement…" />
   if (isError || !job) return <div className="alert error">Impossible de charger ce déploiement.</div>
   const duration = job.started_at && job.finished_at
@@ -2053,7 +2111,7 @@ function Detection() {
           <div><p className="eyebrow">Flux d’alertes</p><h2>Détections récentes</h2></div>
           <div className="segmented">
             {(['all', 'critical', 'high', 'medium', 'low'] as const).map((value) => (
-              <button key={value} className={severity === value ? 'active' : ''} onClick={() => setSeverity(value)}>{value === 'all' ? 'Toutes' : humanize(value)}</button>
+              <button key={value} aria-pressed={severity === value} className={severity === value ? 'active' : ''} onClick={() => setSeverity(value)}>{value === 'all' ? 'Toutes' : humanize(value)}</button>
             ))}
           </div>
         </div>
@@ -2539,6 +2597,8 @@ function Profile() {
     onError: (cause) => notify({ tone: 'error', title: 'Modification impossible', message: cause instanceof Error ? cause.message : 'Erreur inconnue' }),
   })
 
+  if (me.isLoading) return <Loading label="Chargement du profil…" />
+
   return (
     <div className="page">
       <PageHeader eyebrow="Compte" title="Mon profil" description="Informations du compte et sécurité de la session." />
@@ -2759,12 +2819,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const label = currentNavLabel(location.pathname)
   const [searchOpen, setSearchOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    if (window.matchMedia('(max-width: 820px)').matches) return true
     try {
       return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
     } catch {
       return false
     }
   })
+  const manualSidebarToggle = useRef(false)
   useEffect(() => { window.scrollTo(0, 0) }, [location.pathname])
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -2783,10 +2845,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       // Navigation state is cosmetic; a locked-down browser can still use it.
     }
   }, [sidebarCollapsed])
+  useEffect(() => {
+    const handleResize = () => {
+      if (manualSidebarToggle.current) return
+      setSidebarCollapsed(window.innerWidth <= 820)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
   const role = me.data?.role ? me.data.role.charAt(0).toUpperCase() + me.data.role.slice(1) : 'Session'
   const toggleLabel = sidebarCollapsed ? 'Déplier la navigation' : 'Replier la navigation'
   return (
     <div className="app" data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}>
+      <a className="skip-link" href="#main-content">Aller au contenu</a>
       <aside className="sidebar">
         <div className="sidebar-top">
           <NavLink to="/" className="brand" title={sidebarCollapsed ? 'Vue d’ensemble' : undefined}>
@@ -2800,7 +2871,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             aria-controls="main-nav"
             aria-label={toggleLabel}
             title={toggleLabel}
-            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+            onClick={() => { manualSidebarToggle.current = true; setSidebarCollapsed((collapsed) => !collapsed) }}
           >
             {sidebarCollapsed ? <ChevronRight /> : <ChevronLeft />}
           </button>
@@ -2840,7 +2911,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             </div>
           </div>
         </header>
-        <div className="content">
+        <div className="content" id="main-content" tabIndex={-1}>
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/hosts" element={<Hosts />} />

@@ -92,6 +92,23 @@ code, .mono { font-family: var(--font-mono); }
 }
 .app[data-sidebar="collapsed"] { --sidebar-width: 76px; }
 
+.skip-link {
+  position: fixed;
+  top: -56px;
+  left: 12px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--navy-3);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--shadow);
+  transition: top 0.15s ease;
+}
+.skip-link:focus { top: 12px; }
+
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -459,6 +476,21 @@ code, .mono { font-family: var(--font-mono); }
 .link-button.danger-link:hover { background: var(--danger-bg); }
 .strong { font-weight: 700; color: var(--ink); }
 
+.primary:focus-visible,
+.secondary:focus-visible,
+.danger:focus-visible,
+.icon-button:focus-visible,
+.link-button:focus-visible,
+.segmented button:focus-visible,
+.playbook-choice:focus-visible,
+.command-result:focus-visible,
+.sidebar nav a:focus-visible,
+.logout:focus-visible,
+.sidebar-collapse:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
 select, input[type='text'], input[type='password'], input[type='number'], input[type='file'], input:not([type]), textarea {
   border: 1px solid var(--line-strong);
   border-radius: 9px;
@@ -639,6 +671,7 @@ select[multiple] option { padding: 6px 8px; border-radius: 5px; }
   text-transform: capitalize;
   white-space: nowrap;
   border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
 }
 .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.85; }
 .badge.success { color: #047857; background: var(--success-bg); border-color: #b8eed4; }
@@ -671,7 +704,7 @@ th {
   border-bottom: 1px solid var(--line-2);
   white-space: nowrap;
 }
-td { height: 52px; padding: 9px 18px; color: var(--ink-2); border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+td { height: 52px; padding: 9px 18px; color: var(--ink-2); border-bottom: 1px solid var(--line-2); vertical-align: middle; font-variant-numeric: tabular-nums; }
 tbody tr { transition: background 0.14s ease; }
 tbody tr:hover td { background: #f8fbff; }
 tbody tr:last-child td { border-bottom: 0; }
@@ -1088,7 +1121,8 @@ textarea.ssh-key {
   .brand-mark svg { width: 20px; height: 20px; }
   .breadcrumb .crumb-root { display: none; }
   .topbar { height: 64px; padding: 0 12px; gap: 8px; }
-  .search-trigger { display: none; }
+  .search-trigger { width: 40px; padding: 0; justify-content: center; }
+  .search-trigger span, .search-trigger kbd { display: none; }
   .content { padding: 20px 12px 40px; }
   .page-heading { flex-direction: column; align-items: stretch; }
   .page-heading h1 { font-size: 25px; }
@@ -1100,7 +1134,8 @@ textarea.ssh-key {
   .hero { padding: 22px 20px; }
   .hero h1 { font-size: 24px; }
   .ring-wrap { flex-direction: column; }
-  .panel-heading { min-height: 64px; padding: 13px 16px; }
+  .panel-heading { min-height: 64px; padding: 13px 16px; flex-wrap: wrap; }
+  .segmented { flex-wrap: wrap; }
   .panel-body { padding: 16px; }
   .host-import-note, .host-csv-file, .fingerprint-confirm, .batch-playbook, .form-actions { margin-inline: 16px; padding-inline: 0; }
   .form-grid { padding: 16px; }
@@ -1108,18 +1143,18 @@ textarea.ssh-key {
 }
 
 /* Host fleet filtering, bulk preview and interactive terminal */
-.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .filter-bar label { display: flex; align-items: center; gap: 8px; min-width: 260px; color: var(--muted); }
 .filter-bar label svg { width: 16px; height: 16px; }
 .filter-bar input, .filter-bar select, .bulk-actions button { min-height: 36px; }
 .filter-bar input { flex: 1; }
 .parc-summary { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px 20px; }
 .checkbox-field { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; background: var(--surface-tint); border-bottom: 1px solid var(--border); }
+.bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; background: var(--surface-tint); border-bottom: 1px solid var(--line); }
 .bulk-actions button { font-size: 12px; padding: 7px 11px; }
 .bulk-actions .badge { margin-right: 6px; }
 .row-invalid { opacity: .65; }
-.task-progress { display: flex; align-items: center; gap: 10px; padding: 10px 20px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+.task-progress { display: flex; align-items: center; gap: 10px; padding: 10px 20px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
 .task-progress .spinner { width: 14px; height: 14px; border-width: 2px; }
 .drawer-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; background: rgba(8, 18, 32, .55); backdrop-filter: blur(2px); }
 .terminal-drawer {
@@ -1442,4 +1477,13 @@ textarea.ssh-key {
   .modal-backdrop { padding: 10px; }
   .modal { max-height: 94vh; }
   .modal-body .table-wrap { margin-inline: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
