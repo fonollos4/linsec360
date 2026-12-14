@@ -106,7 +106,12 @@ def test_build_inventory_uses_password_for_ssh_and_sudo_without_key(
     assert web_host["ansible_password"] == "temporary-secret"
     assert web_host["ansible_become_password"] == "temporary-secret"
     assert "ansible_private_key_file" not in web_host
+    # The stored password is authoritative: SSH must not offer the key.
+    common_args = web_host["ansible_ssh_common_args"]
+    assert "PreferredAuthentications=password,keyboard-interactive" in common_args
+    assert "PubkeyAuthentication=no" in common_args
     assert database_host["ansible_private_key_file"] == str(key_path)
+    assert "ansible_ssh_common_args" not in database_host
 
 
 def test_write_deployment_inventory_keeps_password_file_private(client, tmp_path: Path):

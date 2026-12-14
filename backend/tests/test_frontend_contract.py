@@ -164,6 +164,7 @@ def test_host_add_form_accepts_a_direct_ansible_password() -> None:
     assert "Mot de passe Ansible" in app_source
     assert "ansible_password" in app_source
     assert "ansible_password" in api_source
+    assert "password: form.ansible_password" in app_source
     assert 'type="password"' in app_source
 
 

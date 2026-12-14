@@ -242,6 +242,21 @@ class HostConnectionTestRequest(BaseModel):
     ip: str
     ansible_user: str = Field(default="linsec-ansible", max_length=64)
     ansible_port: int = Field(default=22, ge=1, le=65535)
+    # Optional direct password from the add form; used for the test only and
+    # never stored, returned, or audited by this endpoint.
+    password: SecretStr | None = Field(default=None, max_length=256)
+
+    @field_validator("password")
+    @classmethod
+    def _test_password_single_line(
+        cls, value: SecretStr | None
+    ) -> SecretStr | None:
+        if value is None:
+            return None
+        secret = value.get_secret_value()
+        if any(character in secret for character in ("\x00", "\r", "\n")):
+            raise ValueError("password must be a single line")
+        return value
 
     @field_validator("name", "ansible_user")
     @classmethod

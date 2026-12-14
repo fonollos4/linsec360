@@ -225,8 +225,19 @@ def detect_distribution(
     ip: str,
     ansible_user: str,
     ansible_port: int,
+    password: str | None = None,
 ) -> str | None:
-    """Detect the Linux distribution with the provisioned service account."""
+    """Detect the Linux distribution with the provisioned account."""
+    if password is not None:
+        reachable, output = _password_ssh_output(
+            ip=ip,
+            port=ansible_port,
+            user=ansible_user,
+            password=password,
+            known_hosts_entry="",
+            remote_command=". /etc/os-release && echo $ID",
+        )
+        return _distribution_from_output(output) if reachable else None
     private_key, _ = ensure_keypair()
     inventory_path = _write_test_inventory(
         host_name=host_name,
@@ -308,7 +319,7 @@ def test_connection(
             inventory_path.unlink(missing_ok=True)
 
 
-def _password_ssh(
+def _password_ssh_output(
     *,
     ip: str,
     port: int,
@@ -316,17 +327,36 @@ def _password_ssh(
     password: str,
     known_hosts_entry: str,
     remote_command: str,
-) -> bool:
+) -> tuple[bool, str]:
     known_hosts_path: Path | None = None
     read_fd: int | None = None
     write_fd: int | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", suffix=".known_hosts", delete=False
-        ) as handle:
-            handle.write(known_hosts_entry + "\n")
-            known_hosts_path = Path(handle.name)
-        os.chmod(known_hosts_path, 0o600)
+        if known_hosts_entry:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", suffix=".known_hosts", delete=False
+            ) as handle:
+                handle.write(known_hosts_entry + "\n")
+                known_hosts_path = Path(handle.name)
+            os.chmod(known_hosts_path, 0o600)
+            host_key_options = [
+                "-o",
+                f"UserKnownHostsFile={known_hosts_path}",
+                "-o",
+                "GlobalKnownHostsFile=/dev/null",
+                "-o",
+                "StrictHostKeyChecking=yes",
+            ]
+        else:
+            # No fingerprint is scanned or pinned: same policy as key auth.
+            host_key_options = [
+                "-o",
+                "UserKnownHostsFile=/dev/null",
+                "-o",
+                "GlobalKnownHostsFile=/dev/null",
+                "-o",
+                "StrictHostKeyChecking=no",
+            ]
 
         read_fd, write_fd = os.pipe()
         os.write(write_fd, password.encode("utf-8") + b"\n")
@@ -341,12 +371,7 @@ def _password_ssh(
                 "ssh",
                 "-p",
                 str(port),
-                "-o",
-                f"UserKnownHostsFile={known_hosts_path}",
-                "-o",
-                "GlobalKnownHostsFile=/dev/null",
-                "-o",
-                "StrictHostKeyChecking=yes",
+                *host_key_options,
                 "-o",
                 "ConnectTimeout=10",
                 "-o",
@@ -364,9 +389,10 @@ def _password_ssh(
             pass_fds=(read_fd,),
         )
     except (OSError, subprocess.SubprocessError):
-        return False
+        return False, ""
     else:
-        return result.returncode == 0
+        output = (result.stdout + "\n" + result.stderr).strip()
+        return result.returncode == 0, output
     finally:
         if write_fd is not None:
             os.close(write_fd)
@@ -374,6 +400,26 @@ def _password_ssh(
             os.close(read_fd)
         if known_hosts_path is not None:
             known_hosts_path.unlink(missing_ok=True)
+
+
+def _password_ssh(
+    *,
+    ip: str,
+    port: int,
+    user: str,
+    password: str,
+    known_hosts_entry: str,
+    remote_command: str,
+) -> bool:
+    reachable, _ = _password_ssh_output(
+        ip=ip,
+        port=port,
+        user=user,
+        password=password,
+        known_hosts_entry=known_hosts_entry,
+        remote_command=remote_command,
+    )
+    return reachable
 
 
 def test_password_connection(

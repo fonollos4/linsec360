@@ -850,6 +850,7 @@ function Hosts() {
       ip: form.ip,
       ansible_user: form.ansible_user,
       ansible_port: form.ansible_port,
+      password: form.ansible_password.trim() || undefined,
     }),
     onMutate: () => setTestResult({ state: 'testing', message: 'Connexion et détection OS en cours…' }),
     onSuccess: (result) => setTestResult({

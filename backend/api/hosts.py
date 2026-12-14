@@ -391,12 +391,26 @@ def test_connection_before_create(
 
     No SSH fingerprint is scanned, pinned, or compared.
     """
-    reachable, output, message = ssh_service.test_connection(
-        host_name=payload.name,
-        ip=payload.ip,
-        ansible_user=payload.ansible_user,
-        ansible_port=payload.ansible_port,
+    password = (
+        payload.password.get_secret_value() if payload.password is not None else None
     )
+    if password is not None:
+        reachable = ssh_service.test_password_connection(
+            ip=payload.ip,
+            port=payload.ansible_port,
+            user=payload.ansible_user,
+            password=password,
+            known_hosts_entry="",
+        )
+        output = "" if reachable else "SSH password authentication failed"
+        message = "Reachable" if reachable else "SSH connection failed"
+    else:
+        reachable, output, message = ssh_service.test_connection(
+            host_name=payload.name,
+            ip=payload.ip,
+            ansible_user=payload.ansible_user,
+            ansible_port=payload.ansible_port,
+        )
     detected_os = None
     if reachable:
         detected_os = ssh_service.detect_distribution(
@@ -404,6 +418,7 @@ def test_connection_before_create(
             ip=payload.ip,
             ansible_user=payload.ansible_user,
             ansible_port=payload.ansible_port,
+            password=password,
         )
     from ..services import audit_service
 

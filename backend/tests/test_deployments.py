@@ -416,6 +416,7 @@ def test_worker_decrypts_password_into_private_temporary_inventory(
     assert host_vars["ansible_password"] == "temporary-secret"
     assert host_vars["ansible_become_password"] == "temporary-secret"
     assert "ansible_private_key_file" not in host_vars
+    assert "PubkeyAuthentication=no" in host_vars["ansible_ssh_common_args"]
     assert captured["inventory_mode"] == 0o600
     assert not captured["inventory_path"].exists()
 
@@ -599,6 +600,7 @@ def test_orphan_cleanup_marks_stale_deployments_failed_and_resets_hosts(
     client: TestClient, csrf_headers, queue
 ):
     from datetime import UTC, datetime, timedelta
+
     from backend.services.operations_service import cleanup_orphans
 
     headers = csrf_headers()

@@ -749,6 +749,29 @@ def test_password_ssh_uses_pinned_host_key_without_command_line_password(
     assert "StrictHostKeyChecking=yes" in captured["command"]
 
 
+def test_password_ssh_without_pinned_key_disables_host_key_checking(monkeypatch):
+    captured = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = command
+        os.read(kwargs["pass_fds"][0], 1024)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(ssh_service.subprocess, "run", fake_run)
+
+    assert ssh_service.test_password_connection(
+        ip="10.0.0.54",
+        port=22,
+        user="linsec-ansible",
+        password="one-time-password",
+        known_hosts_entry="",
+    )
+
+    assert "StrictHostKeyChecking=no" in captured["command"]
+    assert "UserKnownHostsFile=/dev/null" in captured["command"]
+    assert "PubkeyAuthentication=no" in captured["command"]
+
+
 def test_key_installation_is_idempotent_and_sets_private_permissions(
     monkeypatch, tmp_path: Path
 ):
@@ -815,6 +838,51 @@ def test_precreate_connection_test_detects_os_without_fingerprint_scan(
     assert response.json()["reachable"] is True
     assert response.json()["detected_os"] == "Rocky"
     assert client.get("/api/v1/hosts").json() == []
+
+
+def test_precreate_connection_test_uses_the_provided_password(
+    client: TestClient, csrf_headers, monkeypatch
+):
+    headers = csrf_headers()
+    captured: dict = {}
+
+    def fake_password_connection(**kwargs):
+        captured.update(kwargs)
+        return True
+
+    def fake_detect(**kwargs):
+        captured.setdefault("detect", kwargs)
+        return "Debian"
+
+    monkeypatch.setattr(
+        hosts_api.ssh_service, "test_password_connection", fake_password_connection
+    )
+    monkeypatch.setattr(
+        hosts_api.ssh_service,
+        "test_connection",
+        lambda **kwargs: pytest.fail("SSH key authentication must not run"),
+    )
+    monkeypatch.setattr(hosts_api.ssh_service, "detect_distribution", fake_detect)
+
+    response = client.post(
+        "/api/v1/hosts/test-connection",
+        headers=headers,
+        json={
+            "name": "candidate02",
+            "ip": "10.0.0.80",
+            "ansible_user": "olougbegnon",
+            "password": "temporary-secret",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reachable"] is True
+    assert response.json()["detected_os"] == "Debian"
+    assert captured["password"] == "temporary-secret"
+    assert captured["detect"]["password"] == "temporary-secret"
+    assert "temporary-secret" not in response.text
+    audit = client.get("/api/v1/audit?limit=20", headers=headers)
+    assert "temporary-secret" not in audit.text
 
 
 def test_ssh_key_reference_is_persisted_and_exported_to_inventory(

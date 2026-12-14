@@ -36,9 +36,16 @@ def build_inventory(
             }
             password = (passwords_by_name or {}).get(host.name)
             if password is not None:
+                # A stored password is authoritative: drop the key and tell SSH
+                # not to offer it, so the connection really uses the password.
                 host_vars.pop("ansible_private_key_file")
                 host_vars["ansible_password"] = password
                 host_vars["ansible_become_password"] = password
+                host_vars["ansible_ssh_common_args"] = (
+                    "-o PreferredAuthentications=password,keyboard-interactive "
+                    "-o PubkeyAuthentication=no "
+                    "-o NumberOfPasswordPrompts=1"
+                )
             group["hosts"][host.name] = host_vars
     return {"all": {"children": children}}
 

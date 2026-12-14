@@ -269,7 +269,7 @@ export const api = {
   host: (id: number) => request<Host>(`/hosts/${id}`),
   hostPosture: (id: number) => request<HostPosture>(`/hosts/${id}/posture`),
   ansiblePublicKey: () => request<SSHPublicKey>('/hosts/ssh/public-key'),
-  testHostConnection: (body: { name: string; ip: string; ansible_user: string; ansible_port: number }) =>
+  testHostConnection: (body: { name: string; ip: string; ansible_user: string; ansible_port: number; password?: string }) =>
     mutating<SSHTest>('/hosts/test-connection', 'POST', body),
   setHostAnsiblePassword: (id: number, password: string) =>
     mutating<Host>(`/hosts/${id}/ansible-credentials`, 'PUT', { password }),
