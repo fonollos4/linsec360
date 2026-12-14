@@ -9,7 +9,7 @@
 ## Progress
 | Sprint | Goal | Status | Done/Total | Blocked | Notes |
 |---|---|---|---:|---:|---|
-| 1 | Finish v1: harden, verify, document | In progress | 3/14 | 1 | TASK-6..19; TASK-13 blocked on host access; Debian 192.168.10.116 reachable but SSH key not authorized yet |
+| 1 | Finish v1: harden, verify, document | In progress | 4/14 | 1 | TASK-6..19; TASK-13 blocked on host access; Debian 192.168.10.116 reachable but SSH key not authorized yet |
 
 ## Key decisions
 - D-001: KernelCare excluded; native livepatch only (klp/canonical-livepatch/kpatch).

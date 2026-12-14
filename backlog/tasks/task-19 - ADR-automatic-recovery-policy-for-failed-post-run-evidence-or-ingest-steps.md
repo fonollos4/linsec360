@@ -1,9 +1,10 @@
 ---
 id: TASK-19
 title: 'ADR: automatic recovery policy for failed post-run evidence or ingest steps'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14T10:00:38Z'
+updated_date: '2026-12-14T12:01:54Z'
 labels:
   - sprint-1
   - module:platform
