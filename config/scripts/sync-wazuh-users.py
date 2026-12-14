@@ -9,14 +9,13 @@ checking is disabled because the request goes to the local published port; the
 certificate chain is still verified against the generated root CA.
 """
 
-from pathlib import Path
 import argparse
 import json
 import re
 import shlex
 import ssl
 import urllib.request
-
+from pathlib import Path
 
 KEY_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 

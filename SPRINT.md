@@ -9,7 +9,7 @@
 ## Progress
 | Sprint | Goal | Status | Done/Total | Blocked | Notes |
 |---|---|---|---:|---:|---|
-| 1 | Finish v1: harden, verify, document | In progress | 1/14 | 0 | TASK-6..19; Debian host 192.168.10.116 reachable but SSH key not authorized yet |
+| 1 | Finish v1: harden, verify, document | In progress | 2/14 | 1 | TASK-6..19; TASK-13 blocked on host access; Debian 192.168.10.116 reachable but SSH key not authorized yet |
 
 ## Key decisions
 - D-001: KernelCare excluded; native livepatch only (klp/canonical-livepatch/kpatch).
@@ -31,3 +31,5 @@
 - 2026-12-14: New user request (full project review, best UI/Ansible, validate every playbook on the Debian host, OpenSCAP failing, patching must work, Wazuh working). Added TASK-12..19 to Sprint 1.
 - 2026-12-14: TASK-12 Done: livepatch-check ingest no longer fails the job (typed null exposure_days, no_log kept, 3 retries, warning task, API coercion of "" -> null); 214 tests passed. QA rejected once (token leak without no_log), fixed.
   Remaining: TASK-13..19 (real-host validation depends on SSH access to 192.168.10.116).
+- 2026-12-14: TASK-13 code Done (OpenSCAP parsing/ingest hardening, 226 tests) but Blocked: AC2/AC6 need a real scan on Debian.
+- 2026-12-14: TASK-16 Done: project review (P0 0, P1 7, P2 16). 3 P1 fixed (host-key helper, schema validators, inventory write); 240 tests. Follow-ups TASK-21..33 created (P2 + 4 needs-decision P1 items).

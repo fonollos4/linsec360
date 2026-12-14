@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from ..config import get_settings
-from ..errors import IntegrationUnavailable
+from ..errors import ConflictError, IntegrationUnavailable
 
 
 def _ssh_dir() -> Path:
@@ -155,6 +155,30 @@ def scan_host_key(
 def scan_fingerprint(ip: str, port: int) -> str | None:
     scanned = scan_host_key(ip, port)
     return scanned[1] if scanned else None
+
+
+def verify_host_key(
+    ip: str,
+    port: int,
+    expected_fingerprint: str,
+    *,
+    action: str,
+) -> tuple[str, str]:
+    """Scan a host key and require it to match an out-of-band fingerprint.
+
+    Returns the ``known_hosts`` entry and fingerprint to reuse for the
+    subsequent SSH operation. ``action`` completes the error message shown
+    when the live fingerprint differs from the approved one.
+    """
+    scanned = scan_host_key(ip, port, expected_fingerprint=expected_fingerprint)
+    if scanned is None:
+        raise IntegrationUnavailable("unable to verify the current SSH fingerprint")
+    known_hosts_entry, fingerprint = scanned
+    if fingerprint != expected_fingerprint:
+        raise ConflictError(
+            f"SSH fingerprint changed; verify it again before {action}"
+        )
+    return known_hosts_entry, fingerprint
 
 
 def _ansible_connect_environment() -> dict[str, str]:

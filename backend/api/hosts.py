@@ -122,18 +122,12 @@ def enroll_host(
         db, name=host_payload.name, environment=host_payload.environment
     )
 
-    scanned = ssh_service.scan_host_key(
+    known_hosts_entry, _ = ssh_service.verify_host_key(
         host_payload.ip,
         host_payload.ansible_port,
-        expected_fingerprint=payload.verified_fingerprint,
+        payload.verified_fingerprint,
+        action="entering credentials",
     )
-    if scanned is None:
-        raise IntegrationUnavailable("unable to verify the current SSH fingerprint")
-    known_hosts_entry, fingerprint = scanned
-    if fingerprint != payload.verified_fingerprint:
-        raise ConflictError(
-            "SSH fingerprint changed; verify it again before entering credentials"
-        )
 
     password = payload.password.get_secret_value()
     if not ssh_service.test_password_connection(
@@ -188,18 +182,12 @@ def enroll_existing_host_ssh_key(
             "Approve the host's SSH fingerprint before installing the Ansible key"
         )
 
-    scanned = ssh_service.scan_host_key(
+    known_hosts_entry, _ = ssh_service.verify_host_key(
         host.ip,
         host.ansible_port,
-        expected_fingerprint=host.ssh_fingerprint,
+        host.ssh_fingerprint,
+        action="entering credentials",
     )
-    if scanned is None:
-        raise IntegrationUnavailable("unable to verify the current SSH fingerprint")
-    known_hosts_entry, fingerprint = scanned
-    if fingerprint != host.ssh_fingerprint:
-        raise ConflictError(
-            "SSH fingerprint changed; verify it again before entering credentials"
-        )
 
     ssh_service.public_key()
     password = payload.password.get_secret_value()
@@ -247,18 +235,12 @@ def set_host_ansible_credentials(
             "Approve the host's SSH fingerprint before saving credentials"
         )
 
-    scanned = ssh_service.scan_host_key(
+    known_hosts_entry, _ = ssh_service.verify_host_key(
         host.ip,
         host.ansible_port,
-        expected_fingerprint=host.ssh_fingerprint,
+        host.ssh_fingerprint,
+        action="saving credentials",
     )
-    if scanned is None:
-        raise IntegrationUnavailable("unable to verify the current SSH fingerprint")
-    known_hosts_entry, fingerprint = scanned
-    if fingerprint != host.ssh_fingerprint:
-        raise ConflictError(
-            "SSH fingerprint changed; verify it again before saving credentials"
-        )
 
     password = payload.password.get_secret_value()
     encrypted_password = credential_service.encrypt_password(password)

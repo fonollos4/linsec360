@@ -1,11 +1,11 @@
 import argparse
+import contextlib
 import json
 import os
 import re
 import shlex
 import tempfile
 from pathlib import Path
-
 
 HASH_PATTERN = re.compile(r"\$2[aby]\$(?:1[0-6]|0[4-9])\$[./A-Za-z0-9]{53}\Z")
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
@@ -73,12 +73,10 @@ def _read_env_file(path):
         raise ValueError(".env must not be a symbolic link")
     if not path.exists():
         return {}
-    try:
+    # Compose bind mounts may be read-only. Reading is still safe in that
+    # runtime; the host should keep the file private via init-wazuh-env.py.
+    with contextlib.suppress(OSError):
         os.chmod(path, 0o600)
-    except OSError:
-        # Compose bind mounts may be read-only. Reading is still safe in that
-        # runtime; the host should keep the file private via init-wazuh-env.py.
-        pass
     values = {}
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         stripped = line.strip()
@@ -110,10 +108,8 @@ def _write_private_file(path, content):
             os.fsync(output.fileno())
         os.replace(temporary_path, path)
     except Exception:
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary_path)
-        except FileNotFoundError:
-            pass
         raise
 
 

@@ -151,3 +151,19 @@ def test_write_inventory_creates_private_yaml(client):
 def test_write_inventory_unknown_environment(client):
     with session_scope() as db, pytest.raises(NotFoundError):
         write_inventory(db, "missing")
+
+
+def test_both_inventory_writers_share_the_same_host_source(client, tmp_path: Path):
+    _seed()
+    with session_scope() as db:
+        persistent = yaml.safe_load(write_inventory(db, "production").read_text())
+        temporary = yaml.safe_load(
+            write_deployment_inventory(db, "production", {}, tmp_path).read_text()
+        )
+
+    assert persistent == temporary
+
+
+def test_write_deployment_inventory_unknown_environment(client, tmp_path: Path):
+    with session_scope() as db, pytest.raises(NotFoundError):
+        write_deployment_inventory(db, "missing", {}, tmp_path)

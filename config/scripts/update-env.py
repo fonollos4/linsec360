@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Set values in a LinSec360 dotenv file without rewriting unrelated entries."""
 
-from pathlib import Path
 import argparse
+import contextlib
 import os
 import re
 import tempfile
-
+from pathlib import Path
 
 KEY_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
@@ -57,10 +57,8 @@ def set_values(path: Path, values: dict[str, str]) -> list[str]:
         os.chmod(temporary_path, 0o600)
         os.replace(temporary_path, path)
     except Exception:
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary_path)
-        except FileNotFoundError:
-            pass
         raise
     return sorted(values)
 

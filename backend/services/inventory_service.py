@@ -61,22 +61,31 @@ def get_environment(db: Session, name: str) -> models.Environment:
     return environment
 
 
-def write_inventory(db: Session, environment_name: str) -> Path:
-    settings = get_settings()
+def _environment_hosts(db: Session, environment_name: str) -> list[models.Host]:
     environment = get_environment(db, environment_name)
-    hosts = (
+    return (
         db.query(models.Host)
         .filter(models.Host.environment_id == environment.id)
         .order_by(models.Host.name)
         .all()
     )
 
-    directory = settings.inventories_dir / environment_name
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = directory / "hosts.yml"
 
+def _write_inventory_file(
+    payload: dict,
+    directory: Path,
+    *,
+    prefix: str,
+    replace_to: Path | None = None,
+) -> Path:
+    """Write an inventory atomically with private permissions.
+
+    Returns the temporary path, or ``replace_to`` when the file was moved
+    into place.
+    """
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor, temporary_path = tempfile.mkstemp(
-        prefix=".hosts-",
+        prefix=prefix,
         suffix=".yml",
         dir=directory,
     )
@@ -84,19 +93,34 @@ def write_inventory(db: Session, environment_name: str) -> Path:
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             yaml.safe_dump(
-                build_inventory(hosts),
+                payload,
                 handle,
                 default_flow_style=False,
                 sort_keys=False,
             )
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary_path, path)
+        if replace_to is not None:
+            os.replace(temporary_path, replace_to)
+            return replace_to
     except Exception:
+        with contextlib.suppress(OSError):
+            os.close(descriptor)
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary_path)
         raise
-    return path
+    return Path(temporary_path)
+
+
+def write_inventory(db: Session, environment_name: str) -> Path:
+    hosts = _environment_hosts(db, environment_name)
+    directory = get_settings().inventories_dir / environment_name
+    return _write_inventory_file(
+        build_inventory(hosts),
+        directory,
+        prefix=".hosts-",
+        replace_to=directory / "hosts.yml",
+    )
 
 
 def write_deployment_inventory(
@@ -105,34 +129,9 @@ def write_deployment_inventory(
     passwords_by_name: Mapping[str, str],
     directory: Path,
 ) -> Path:
-    environment = get_environment(db, environment_name)
-    hosts = (
-        db.query(models.Host)
-        .filter(models.Host.environment_id == environment.id)
-        .order_by(models.Host.name)
-        .all()
-    )
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    descriptor, path = tempfile.mkstemp(
+    hosts = _environment_hosts(db, environment_name)
+    return _write_inventory_file(
+        build_inventory(hosts, passwords_by_name),
+        directory,
         prefix="linsec-inventory-",
-        suffix=".yml",
-        dir=directory,
     )
-    try:
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            yaml.safe_dump(
-                build_inventory(hosts, passwords_by_name),
-                handle,
-                default_flow_style=False,
-                sort_keys=False,
-            )
-            handle.flush()
-            os.fsync(handle.fileno())
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.close(descriptor)
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(path)
-        raise
-    return Path(path)

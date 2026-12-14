@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.errors import IntegrationUnavailable
+from backend.errors import ConflictError, IntegrationUnavailable
 from backend.services import ssh_service
 
 
@@ -125,3 +125,49 @@ def test_scan_host_key_prefers_approved_key_and_is_order_independent(monkeypatch
     assert approved is not None
     assert approved[0] == f"192.0.2.10 ssh-rsa {rsa_blob}"
     assert approved[1] == f"SHA256:{rsa_digest}"
+
+
+def test_verify_host_key_returns_approved_entry(monkeypatch):
+    fingerprint = "SHA256:" + "A" * 43
+    monkeypatch.setattr(
+        ssh_service,
+        "scan_host_key",
+        lambda ip, port, expected_fingerprint=None: (
+            "10.0.0.5 ssh-ed25519 AAAA",
+            fingerprint,
+        ),
+    )
+
+    entry, approved = ssh_service.verify_host_key(
+        "10.0.0.5", 22, fingerprint, action="entering credentials"
+    )
+
+    assert entry == "10.0.0.5 ssh-ed25519 AAAA"
+    assert approved == fingerprint
+
+
+def test_verify_host_key_rejects_a_changed_fingerprint(monkeypatch):
+    monkeypatch.setattr(
+        ssh_service,
+        "scan_host_key",
+        lambda ip, port, expected_fingerprint=None: (
+            "10.0.0.5 ssh-ed25519 AAAA",
+            "SHA256:" + "B" * 43,
+        ),
+    )
+
+    with pytest.raises(ConflictError, match="before saving credentials"):
+        ssh_service.verify_host_key(
+            "10.0.0.5", 22, "SHA256:" + "A" * 43, action="saving credentials"
+        )
+
+
+def test_verify_host_key_reports_an_unreachable_host(monkeypatch):
+    monkeypatch.setattr(
+        ssh_service, "scan_host_key", lambda ip, port, expected_fingerprint=None: None
+    )
+
+    with pytest.raises(IntegrationUnavailable, match="unable to verify"):
+        ssh_service.verify_host_key(
+            "10.0.0.5", 22, "SHA256:" + "A" * 43, action="entering credentials"
+        )

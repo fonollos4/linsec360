@@ -15,6 +15,35 @@ PLAYBOOK_FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.ya?ml$")
 SECURITY_LEVELS = {"low", "medium", "high", "critical"}
 
 
+def _validate_identifier(value: str) -> str:
+    if not IDENTIFIER.fullmatch(value):
+        raise ValueError("invalid identifier")
+    return value
+
+
+def _validate_ipv4(value: str) -> str:
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError as exc:
+        raise ValueError("invalid IPv4 address") from exc
+    if not isinstance(address, ipaddress.IPv4Address):
+        raise ValueError("invalid IPv4 address")
+    return value
+
+
+def _validate_ssh_key_reference(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned or any(character in cleaned for character in "\r\n\t\0"):
+        raise ValueError("invalid SSH key reference")
+    return cleaned
+
+
+def _validate_single_line_secret(value: SecretStr) -> SecretStr:
+    if any(character in value.get_secret_value() for character in ("\x00", "\r", "\n")):
+        raise ValueError("password must be a single line")
+    return value
+
+
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -69,20 +98,12 @@ class HostCreate(BaseModel):
     @field_validator("name", "environment")
     @classmethod
     def _identifier(cls, value: str) -> str:
-        if not IDENTIFIER.fullmatch(value):
-            raise ValueError("invalid identifier")
-        return value
+        return _validate_identifier(value)
 
     @field_validator("ip")
     @classmethod
     def _ipv4(cls, value: str) -> str:
-        try:
-            address = ipaddress.ip_address(value)
-        except ValueError as exc:
-            raise ValueError("invalid IPv4 address") from exc
-        if not isinstance(address, ipaddress.IPv4Address):
-            raise ValueError("invalid IPv4 address")
-        return value
+        return _validate_ipv4(value)
 
     @field_validator("ansible_user")
     @classmethod
@@ -94,22 +115,16 @@ class HostCreate(BaseModel):
     @field_validator("ssh_key_reference")
     @classmethod
     def _ssh_key_reference(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned or any(character in cleaned for character in "\r\n\t\0"):
-            raise ValueError("invalid SSH key reference")
-        return cleaned
+        return _validate_ssh_key_reference(value)
 
     @field_validator("ansible_password")
     @classmethod
     def _ansible_password(cls, value: SecretStr | None) -> SecretStr | None:
         if value is None:
             return None
-        secret = value.get_secret_value()
-        if not secret.strip():
+        if not value.get_secret_value().strip():
             return None
-        if any(character in secret for character in ("\x00", "\r", "\n")):
-            raise ValueError("password must be a single line")
-        return value
+        return _validate_single_line_secret(value)
 
     @field_validator("ssh_fingerprint")
     @classmethod
@@ -151,23 +166,14 @@ class HostUpdate(BaseModel):
     def _ssh_key_reference(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        cleaned = value.strip()
-        if not cleaned or any(character in cleaned for character in "\r\n\t\0"):
-            raise ValueError("invalid SSH key reference")
-        return cleaned
+        return _validate_ssh_key_reference(value)
 
     @field_validator("ip")
     @classmethod
     def _ipv4(cls, value: str | None) -> str | None:
         if value is None:
             return value
-        try:
-            address = ipaddress.ip_address(value)
-        except ValueError as exc:
-            raise ValueError("invalid IPv4 address") from exc
-        if not isinstance(address, ipaddress.IPv4Address):
-            raise ValueError("invalid IPv4 address")
-        return value
+        return _validate_ipv4(value)
 
     @field_validator("groups")
     @classmethod
@@ -255,30 +261,19 @@ class HostConnectionTestRequest(BaseModel):
     ) -> SecretStr | None:
         if value is None:
             return None
-        secret = value.get_secret_value()
-        if not secret:
+        if not value.get_secret_value():
             return None
-        if any(character in secret for character in ("\x00", "\r", "\n")):
-            raise ValueError("password must be a single line")
-        return value
+        return _validate_single_line_secret(value)
 
     @field_validator("name", "ansible_user")
     @classmethod
     def _identifier(cls, value: str) -> str:
-        if not IDENTIFIER.fullmatch(value):
-            raise ValueError("invalid identifier")
-        return value
+        return _validate_identifier(value)
 
     @field_validator("ip")
     @classmethod
     def _ipv4(cls, value: str) -> str:
-        try:
-            address = ipaddress.ip_address(value)
-        except ValueError as exc:
-            raise ValueError("invalid IPv4 address") from exc
-        if not isinstance(address, ipaddress.IPv4Address):
-            raise ValueError("invalid IPv4 address")
-        return value
+        return _validate_ipv4(value)
 
 
 class SSHFingerprintApproval(BaseModel):
@@ -292,13 +287,7 @@ class SSHFingerprintScanRequest(BaseModel):
     @field_validator("ip")
     @classmethod
     def _ipv4(cls, value: str) -> str:
-        try:
-            address = ipaddress.ip_address(value)
-        except ValueError as exc:
-            raise ValueError("invalid IPv4 address") from exc
-        if not isinstance(address, ipaddress.IPv4Address):
-            raise ValueError("invalid IPv4 address")
-        return value
+        return _validate_ipv4(value)
 
 
 class SSHHostEnrollment(HostCreate):
@@ -310,11 +299,7 @@ class SSHHostEnrollment(HostCreate):
     @field_validator("password")
     @classmethod
     def _password_single_line(cls, value: SecretStr) -> SecretStr:
-        if any(
-            character in value.get_secret_value() for character in ("\x00", "\r", "\n")
-        ):
-            raise ValueError("password must be a single line")
-        return value
+        return _validate_single_line_secret(value)
 
 
 class HostPasswordRequest(BaseModel):
@@ -323,11 +308,7 @@ class HostPasswordRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def _password_single_line(cls, value: SecretStr) -> SecretStr:
-        if any(
-            character in value.get_secret_value() for character in ("\x00", "\r", "\n")
-        ):
-            raise ValueError("password must be a single line")
-        return value
+        return _validate_single_line_secret(value)
 
 
 class SSHKeyEnrollmentRequest(HostPasswordRequest):
