@@ -60,6 +60,24 @@
           patch_available: "{{ livepatch_report.patch_available }}"
           exposure_days: "{{ livepatch_report.exposure_days }}"
 
+    - name: Build the live-patch ingest payload
+      ansible.builtin.set_fact:
+        # Keep JSON types: an unknown exposure date stays null, never "".
+        livepatch_ingest_payload: >-
+          {{
+            {
+              'host_name': inventory_hostname,
+              'kernel': livepatch_report.kernel,
+              'livepatch_state': livepatch_report.livepatch_state,
+              'patch_available': livepatch_report.patch_available,
+              'exposure_days': (
+                livepatch_report.exposure_days
+                if livepatch_report.exposure_days | default(none, true) is number
+                else none
+              )
+            }
+          }}
+
     - name: Send the live-patch state to LinSec360
       ansible.builtin.uri:
         url: "{{ livepatch_ingest_url.rstrip('/') }}/api/v1/patching/livepatch"
@@ -68,16 +86,29 @@
           Authorization: "Bearer {{ livepatch_api_token }}"
           Content-Type: application/json
         body_format: json
-        body:
-          host_name: "{{ inventory_hostname }}"
-          kernel: "{{ livepatch_report.kernel }}"
-          livepatch_state: "{{ livepatch_report.livepatch_state }}"
-          patch_available: "{{ livepatch_report.patch_available }}"
-          exposure_days: "{{ livepatch_report.exposure_days }}"
+        body: "{{ livepatch_ingest_payload }}"
         status_code: [200, 201]
       delegate_to: localhost
       become: false
       no_log: true
+      register: livepatch_ingest
+      until: livepatch_ingest.status | default(0) | int in [200, 201]
+      retries: 3
+      delay: 5
+      failed_when: false
       when:
         - livepatch_ingest_url | length > 0
         - livepatch_api_token | length > 0
+
+    - name: Warn when the live-patch state was not recorded
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: the live-patch state of {{ inventory_hostname }} was not
+          recorded in LinSec360 (status
+          {{ livepatch_ingest.status | default('unreachable') }}, error
+          {{ livepatch_ingest.msg | default('unknown') | truncate(160) }}).
+          Live-patch evidence for this host is incomplete.
+      when:
+        - livepatch_ingest is defined
+        - not (livepatch_ingest.skipped | default(false))
+        - livepatch_ingest.status | default(0) | int not in [200, 201]

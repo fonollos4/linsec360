@@ -18,6 +18,7 @@ from backend.api import integrations as integrations_api
 from backend.db import session_scope
 from backend.errors import IntegrationUnavailable
 from backend.ratelimit import login_rate_limiter
+from backend.schemas import LivepatchIn
 from backend.services import uyuni_service, wazuh_service
 
 from .conftest import create_host
@@ -346,6 +347,37 @@ def test_livepatch_ingestion_and_patch_summary(client: TestClient, csrf_headers)
     assert summary["livepatch"]["hosts"] == 1
     assert summary["livepatch"]["pending"] == 1
     assert summary["livepatch"]["max_exposure_days"] == 12
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("", None), ("12", 12), (12, 12), (None, None), ("unknown", None), (-3, None)],
+)
+def test_livepatch_schema_coerces_invalid_exposure_days(raw, expected):
+    payload = LivepatchIn(host_name="web01", kernel="5.14.0", exposure_days=raw)
+    assert payload.exposure_days == expected
+
+
+def test_livepatch_ingestion_accepts_empty_exposure_days(
+    client: TestClient, csrf_headers
+):
+    # Regression of job d2cf93af: the playbook sent "" for an unknown value.
+    headers = csrf_headers()
+    create_host(client, headers)
+
+    response = client.post(
+        "/api/v1/patching/livepatch",
+        headers=headers,
+        json={
+            "host_name": "web01",
+            "kernel": "6.1.0-13-amd64",
+            "livepatch_state": "unavailable",
+            "patch_available": False,
+            "exposure_days": "",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["exposure_days"] is None
 
 
 def test_alert_acknowledgement_is_audited(client: TestClient, csrf_headers):

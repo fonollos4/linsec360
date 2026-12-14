@@ -1,9 +1,10 @@
 ---
 id: TASK-11
 title: Verify core workflows end-to-end (FR-100..600) and record evidence
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-14T09:54:39Z'
+updated_date: '2026-12-14T10:24:10Z'
 labels:
   - sprint-1
   - module:platform

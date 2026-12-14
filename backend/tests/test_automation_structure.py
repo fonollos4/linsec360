@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
+from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKENGINE = ROOT / "taskengine"
@@ -257,6 +260,7 @@ def test_compliance_and_patch_playbooks_ingest_their_results():
         ("compliance-verify.yml", "/api/v1/compliance/scans"),
         ("patch-security.yml", "/api/v1/patching/results"),
         ("patch-verify.yml", "/api/v1/patching/results"),
+        ("livepatch-check.yml", "/api/v1/patching/livepatch"),
     ):
         content = _read(TASKENGINE / "playbooks" / filename)
         assert endpoint in content
@@ -269,7 +273,9 @@ def test_compliance_and_patch_playbooks_ingest_their_results():
             task for task in _all_tasks(tasks) if "ansible.builtin.uri" in task
         ]
         assert ingest_tasks
-        assert all("failed_when" not in task for task in ingest_tasks)
+        if filename != "livepatch-check.yml":
+            # Live-patch ingest is best-effort on purpose (failed_when: false).
+            assert all("failed_when" not in task for task in ingest_tasks)
         # The callback URL is Docker-internal, so ingestion must run on the
         # controller/worker, never on the managed host.
         assert all(task.get("delegate_to") == "localhost" for task in ingest_tasks)
@@ -293,3 +299,55 @@ def test_patch_playbooks_support_targeted_and_verified_packages():
         assert "'package': item.package" in content
         assert "'cve': item.cve" in content
         assert "'fixed_version': item.fixed_version" in content
+
+
+def _livepatch_play() -> dict:
+    return yaml.safe_load(_read(TASKENGINE / "playbooks/livepatch-check.yml"))[0]
+
+
+def test_livepatch_ingest_is_best_effort_and_never_sends_empty_exposure_days():
+    tasks = _all_tasks(_livepatch_play()["tasks"])
+
+    # Regression of job d2cf93af: None was interpolated as "" and the API
+    # rejected the report. The body must come from the typed payload instead.
+    _task_by_name(tasks, "Build the live-patch ingest payload")
+
+    ingest = _task_by_name(tasks, "Send the live-patch state to LinSec360")
+    uri = ingest["ansible.builtin.uri"]
+    assert "livepatch_report.exposure_days" not in str(uri)
+    assert uri["body"] == "{{ livepatch_ingest_payload }}"
+    assert ingest.get("no_log") is True
+    assert ingest["register"] == "livepatch_ingest"
+    assert ingest["failed_when"] is False
+    assert int(ingest["retries"]) >= 3
+    assert int(ingest["delay"]) >= 1
+    assert "livepatch_ingest" in str(ingest["until"])
+
+    warning = _task_by_name(tasks, "Warn when the live-patch state was not recorded")
+    assert "livepatch_ingest" in str(warning["when"])
+    assert "WARNING" in str(warning["ansible.builtin.debug"]["msg"])
+
+
+@pytest.mark.parametrize(
+    ("exposure_days", "expected"),
+    [(None, None), ("", None), (12, 12)],
+)
+def test_livepatch_ingest_payload_preserves_json_types(exposure_days, expected):
+    tasks = _all_tasks(_livepatch_play()["tasks"])
+    payload_task = _task_by_name(tasks, "Build the live-patch ingest payload")
+    template = payload_task["ansible.builtin.set_fact"]["livepatch_ingest_payload"]
+
+    rendered = Environment().from_string(template).render(
+        inventory_hostname="debian",
+        livepatch_report={
+            "kernel": "6.1.0-13-amd64",
+            "livepatch_state": "unavailable",
+            "patch_available": False,
+            "exposure_days": exposure_days,
+        },
+    )
+    # Ansible converts a templated dict literal back to a dict (safe_eval).
+    payload = ast.literal_eval(rendered.strip())
+    body = json.loads(json.dumps(payload))
+    assert body.get("exposure_days") == expected
+    assert body["patch_available"] is False

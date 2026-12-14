@@ -2,24 +2,14 @@
 
 ## Current sprint
 - Sprint: 1 — Finish v1: harden, verify, document
-- Goal: Close remaining security/ops/quality gaps and confirm core workflows end-to-end so the project is releasable ([release plan](docs/RELEASE_PLAN.md)).
+- Goal: Close remaining security/ops/quality gaps, confirm core workflows end-to-end on the Debian host, and keep the project reviewed and maintainable.
 - Status: In progress
 - Branch: dev
 
 ## Progress
-| Sprint | Goal | Status | Done/Total | Notes |
-|---|---|---|---:|---|
-| 1 | Finish v1: harden, verify, document | In progress | 1/6 | Refined story set TASK-6..11; originals TASK-1..5 archived Done |
-
-## Stories (Sprint 1)
-| ID | Title | Status | Owner | Notes |
-|---|---|---|---|---|
-| TASK-6 | Project baseline: docs alignment, CI, maintainability | Done | @dev | INDEX/README aligned; RELEASE_PLAN TASK-6..11; CI on push; mypy fix; 214 tests |
-| TASK-7 | Health/readiness/metrics consistency and tests | To Do | @dev | Gaps: metrics counters, queue gauges, regression test |
-| TASK-8 | Security hardening pass | To Do | @dev | Gaps: secret scan, role matrix tests |
-| TASK-9 | Deployment and workflow verification | To Do | @dev | Gap: worker-restart state survival test |
-| TASK-10 | Production ops docs + executed drill | To Do | @dev | Gaps: executed restore drill/RTO, OQ-005 |
-| TASK-11 | Verify core workflows end-to-end (FR-100..600) | To Do | @qa | Evidence report per FR ID |
+| Sprint | Goal | Status | Done/Total | Blocked | Notes |
+|---|---|---|---:|---:|---|
+| 1 | Finish v1: harden, verify, document | In progress | 1/14 | 0 | TASK-6..19; Debian host 192.168.10.116 reachable but SSH key not authorized yet |
 
 ## Key decisions
 - D-001: KernelCare excluded; native livepatch only (klp/canonical-livepatch/kpatch).
@@ -37,3 +27,7 @@
   - TASK-4: deployment workflow verified (allowlist/--limit/cancel-retry/SSE/pagination/concurrency); orphan cleanup + enqueue-fail reset fixed; 22 deployment tests, suite 200 passed.
   - TASK-5: ops docs added (backup/restore drill, upgrade/rollback, TLS/secrets, D-001 livepatch no-KernelCare).
   Notable decisions: D-001 KernelCare excluded (native klp/canonical-livepatch/kpatch); Redis readiness is explicit (checked when RQ configured). Open: OQ-001..OQ-005 (product/ops).
+- 2026-12-14: Backlog rebuilt on request (rebuild): TASK-1..5 archived (history kept in backlog/archive), Sprint 1 regenerated as TASK-6..11, milestone "Sprint 1" created. Coverage review added TASK-11 (FR-100..600 verification) and extra ACs on TASK-6.
+- 2026-12-14: New user request (full project review, best UI/Ansible, validate every playbook on the Debian host, OpenSCAP failing, patching must work, Wazuh working). Added TASK-12..19 to Sprint 1.
+- 2026-12-14: TASK-12 Done: livepatch-check ingest no longer fails the job (typed null exposure_days, no_log kept, 3 retries, warning task, API coercion of "" -> null); 214 tests passed. QA rejected once (token leak without no_log), fixed.
+  Remaining: TASK-13..19 (real-host validation depends on SSH access to 192.168.10.116).

@@ -628,6 +628,25 @@ class LivepatchIn(BaseModel):
     patch_available: bool = False
     exposure_days: int | None = Field(default=None, ge=0)
 
+    @field_validator("exposure_days", mode="before")
+    @classmethod
+    def _coerce_exposure_days(cls, value: object) -> int | None:
+        """Treat unknown or invalid exposure evidence as null, not a 422.
+
+        Playbooks used to render an unknown value as an empty string, which
+        rejected the whole live-patch report. Unknown evidence is a normal
+        state for this KPI, so only a non-negative integer is kept.
+        """
+        if isinstance(value, bool) or value is None:
+            return None
+        if isinstance(value, int):
+            return value if value >= 0 else None
+        if isinstance(value, str):
+            text = value.strip()
+            if text.isdigit():
+                return int(text)
+        return None
+
 
 class PatchResultCheckIn(BaseModel):
     package: str = Field(min_length=1, max_length=255)
