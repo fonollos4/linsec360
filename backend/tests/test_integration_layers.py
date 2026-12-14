@@ -71,96 +71,64 @@ def test_wazuh_agent_playbook_defaults_are_not_recursive():
     )
 
 
-def test_openscap_playbook_discovers_a_distribution_specific_data_stream():
+def _openscap_playbook() -> tuple[dict, list[dict], str]:
     playbook_path = (
         Path(__file__).resolve().parents[2]
         / "taskengine"
         / "playbooks"
         / "openscap-scan.yml"
     )
-    play = yaml.safe_load(playbook_path.read_text(encoding="utf-8"))[0]
-    tasks = play["tasks"]
+    source = playbook_path.read_text(encoding="utf-8")
+    play = yaml.safe_load(source)[0]
+    return play, play["tasks"], source
 
-    assert "openscap_profile" not in play["vars"]["openscap_profile"]
-    assert any("ansible.builtin.find" in task for task in tasks)
-    assert any(
-        task.get("name") == "Validate that a matching SCAP data stream was installed"
-        for task in tasks
-    )
-    scan_task = next(
+
+def test_openscap_playbook_installs_the_scanner_for_the_distribution():
+    play, tasks, _ = _openscap_playbook()
+
+    package_task = next(
         task
         for task in tasks
-        if task.get("name") == "Run the OpenSCAP XCCDF evaluation"
+        if task.get("name") == "Install the OpenSCAP scanner for this distribution"
     )
-    assert "{{ openscap_ssg_datastream }}" in scan_task["ansible.builtin.command"]
-    assert "ssg-rhel9-ds.xml" not in repr(play)
+    packages = str(package_task["vars"]["openscap_packages"])
+    assert "ansible_os_family" in packages
+    assert "openscap-scanner" in packages
+    assert package_task["ansible.builtin.package"]["state"] == "present"
+    # The data stream is shipped by the controller; no SSG package is required
+    # on the target.
+    assert "ssg-" not in packages
+    assert play["vars"]["openscap_profile"] == (
+        "{{ 'cis_rhel.xml' if ansible_os_family == 'RedHat' else 'cis_ubuntu.xml' }}"
+    )
 
 
-def test_openscap_playbook_stages_tailoring_file_on_the_target():
-    playbook_path = (
-        Path(__file__).resolve().parents[2]
-        / "taskengine"
-        / "playbooks"
-        / "openscap-scan.yml"
-    )
-    play = yaml.safe_load(playbook_path.read_text(encoding="utf-8"))[0]
-    tasks = play["tasks"]
+def test_openscap_playbook_scans_the_data_stream_without_generating_xml():
+    play, tasks, source = _openscap_playbook()
+
+    assert "regex_replace" not in source
+    assert "tailoring" not in source.lower()
+    assert "xccdf_org.ssgproject.content_profile_cis_server_l1" in repr(play)
 
     copy_task = next(
         task
         for task in tasks
-        if task.get("name") == "Copy the tailoring profile to the target"
+        if task.get("name") == "Copy the distro SCAP data stream to the target"
     )
     copy_module = copy_task["ansible.builtin.copy"]
-    assert "content" in copy_module
-    assert "src" not in copy_module
-    assert copy_module["dest"] == "{{ openscap_tailoring_file }}"
+    assert copy_module["src"] == "{{ openscap_profile_source }}"
+    assert copy_module["dest"] == "{{ openscap_datastream_file }}"
+    assert "content" not in copy_module
 
-    # The benchmark href must match the data stream installed on the target
-    # (rhel9 vs rhel10), otherwise oscap treats the tailoring as inapplicable.
-    assert "openscap_ssg_datastream" in play["vars"]["openscap_tailoring_content"]
-
-    scan_task = next(
-        task
-        for task in tasks
-        if task.get("name") == "Run the OpenSCAP XCCDF evaluation"
-    )
-    command = scan_task["ansible.builtin.command"]
-    assert "--tailoring-file {{ openscap_tailoring_file }}" in command
-    assert "{{ openscap_tailoring_source }}" not in command
-
-
-def test_openscap_playbook_supports_distro_data_streams():
-    playbook_path = (
-        Path(__file__).resolve().parents[2]
-        / "taskengine"
-        / "playbooks"
-        / "openscap-scan.yml"
-    )
-    play = yaml.safe_load(playbook_path.read_text(encoding="utf-8"))[0]
-    tasks = play["tasks"]
-
-    assert "openscap_profile_source" in play["vars"]
-    assert "openscap_is_tailoring" in play["vars"]
-    assert "openscap_default_profile_id" in play["vars"]
-    assert "xccdf_org.ssgproject.content_profile_cis_server_l1" in repr(play)
-    assert any(
-        "openscap_is_tailoring" in str(task.get("when", "")) for task in tasks
-    )
-    assert any(
-        "openscap_datastream_file" in str(task.get("ansible.builtin.copy", {}))
-        for task in tasks
-    )
     scan_tasks = [
         task
         for task in tasks
-        if task.get("name", "").startswith("Run the OpenSCAP XCCDF evaluation")
+        if task.get("name") == "Run the OpenSCAP XCCDF evaluation"
     ]
-    assert len(scan_tasks) == 2
-    assert any(
-        "{{ openscap_datastream_file }}" in str(task["ansible.builtin.command"])
-        for task in scan_tasks
-    )
+    assert len(scan_tasks) == 1
+    command = scan_tasks[0]["ansible.builtin.command"]
+    assert "{{ openscap_datastream_file }}" in command
+    assert "--tailoring-file" not in command
 
 
 def test_livepatch_playbook_uses_native_platform_tokens():

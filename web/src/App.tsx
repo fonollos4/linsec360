@@ -2420,7 +2420,7 @@ function OpenScapProfilesEditor() {
         ))}
       </div>
       {refresh.isError && <div className="alert error">{refresh.error instanceof Error ? refresh.error.message : 'Téléchargement impossible.'}</div>}
-      <p className="integration-help">Les fichiers remplacent <code>config/openscap/profiles/cis_ubuntu.xml</code> et <code>cis_rhel.xml</code>. Le scan utilise directement le data stream ; les anciens fichiers de tailoring restent acceptés avec <code>openscap_is_tailoring=true</code>.</p>
+      <p className="integration-help">Les fichiers remplacent <code>config/openscap/profiles/cis_ubuntu.xml</code> et <code>cis_rhel.xml</code>. Le playbook installe le scanner de la distribution puis scanne directement le data stream, sans générer ni modifier de XML.</p>
     </section>
   )
 }
@@ -2863,11 +2863,21 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false)
+  // Read inside the 401 listener without re-registering it on every render.
+  const authenticatedRef = useRef(authenticated)
+  useEffect(() => {
+    authenticatedRef.current = authenticated
+  }, [authenticated])
   const me = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, enabled: !authenticated })
   const client = useQueryClient()
   const { notify } = useNotifications()
   useEffect(() => {
     const handleUnauthorized = () => {
+      // The initial /auth/me probe answers 401 on the login page. That is not
+      // an expired session: clearing the cache here would refetch the probe
+      // and loop the notification forever.
+      if (!authenticatedRef.current) return
+      authenticatedRef.current = false
       client.clear()
       setAuthenticated(false)
       notify({ tone: 'warning', title: 'Session expirée', message: 'Reconnectez-vous pour continuer.' })

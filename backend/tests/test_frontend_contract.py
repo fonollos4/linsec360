@@ -167,6 +167,15 @@ def test_host_add_form_accepts_a_direct_ansible_password() -> None:
     assert 'type="password"' in app_source
 
 
+def test_expired_session_handler_ignores_the_login_page_probe() -> None:
+    app_source = APP_TSX.read_text(encoding="utf-8")
+
+    # The /auth/me probe returns 401 before login; clearing the cache there
+    # would refetch the probe and loop the "Session expirée" notification.
+    assert "authenticatedRef" in app_source
+    assert "if (!authenticatedRef.current) return" in app_source
+
+
 def test_settings_manage_distro_openscap_profiles_and_native_tool_keys() -> None:
     app_source = APP_TSX.read_text(encoding="utf-8")
     api_source = API_TS.read_text(encoding="utf-8")

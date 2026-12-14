@@ -6,9 +6,9 @@
 #     -e openscap_profile=cis_rhel.xml
 #
 # The bundled profiles are the official distro SCAP data streams downloaded by
-# /api/v1/compliance/profiles/refresh. They are copied to the target and scanned
-# directly. Older XCCDF tailoring files remain supported with
-# -e openscap_is_tailoring=true.
+# /api/v1/compliance/profiles/refresh. This playbook never builds or edits SCAP
+# XML: it installs the scanner for the target distribution, copies the data
+# stream as-is, and evaluates it with oscap.
 #
 # The ARF file is fetched to artifacts/openscap/ and can be POSTed to
 # /api/v1/compliance/scans with artifact_path or content.
@@ -24,98 +24,32 @@
     # never reference openscap_profile itself: that would recurse forever.
     openscap_profile: "{{ 'cis_rhel.xml' if ansible_os_family == 'RedHat' else 'cis_ubuntu.xml' }}"
     openscap_profile_source: "{{ openscap_config_dir }}/openscap/profiles/{{ openscap_profile }}"
-    # Bundled files are data streams. Set this to true only for legacy
-    # XCCDF tailoring documents kept for compatibility.
-    openscap_is_tailoring: false
     openscap_default_profile_id: >-
       {{ 'xccdf_org.ssgproject.content_profile_cis_server_l1'
          if ansible_os_family == 'RedHat'
          else 'xccdf_org.ssgproject.content_profile_cis_level1_server' }}
     openscap_profile_id: "{{ openscap_default_profile_id }}"
-    openscap_datastream_file: "{{ openscap_results_dir }}/{{ openscap_profile }}"
-    openscap_tailoring_file: "{{ openscap_results_dir }}/{{ openscap_profile }}"
-    # Only evaluated on the legacy tailoring path.
-    openscap_tailoring_content: >-
-      {{ lookup('ansible.builtin.file', openscap_profile_source)
-         | regex_replace('<xccdf:benchmark href="[^"]*"',
-                         '<xccdf:benchmark href="' ~ openscap_ssg_datastream ~ '"') }}
-    openscap_tailoring_profile_id: >-
-      {{ lookup('ansible.builtin.file', openscap_profile_source)
-         | regex_findall('<xccdf:Profile\s+id="([^"]+)"')
-         | first
-         | default('') }}
-    openscap_backend: ssg
     openscap_results_dir: /var/tmp/linsec-openscap
+    openscap_datastream_file: "{{ openscap_results_dir }}/{{ openscap_profile }}"
     openscap_result_path: "{{ openscap_results_dir }}/{{ inventory_hostname }}-arf.xml"
     openscap_ingest_url: ""
     openscap_api_token: ""
 
   tasks:
-    - name: Install the OpenSCAP scanner and SCAP Security Guide
+    - name: Install the OpenSCAP scanner for this distribution
       ansible.builtin.package:
         name: "{{ openscap_packages }}"
         state: present
       vars:
+        # The data stream comes from the controller, so only the scanner is
+        # needed. It pulls the matching libopenscap on Debian/Ubuntu, while
+        # RHEL-family hosts use the same binary package name. SUSE ships oscap
+        # in the `openscap` package.
         openscap_packages: >-
-          {{ ['openscap-scanner', 'scap-security-guide']
-             if ansible_os_family == 'RedHat'
-             else ['libopenscap8', 'openscap-scanner', 'ssg-debderived', 'ssg-base'] }}
+          {{ ['openscap-scanner']
+             if ansible_os_family in ['RedHat', 'Debian']
+             else ['openscap'] }}
       when: not ansible_check_mode
-
-    - name: Find installed SCAP Security Guide data streams
-      ansible.builtin.find:
-        paths: /usr/share/xml/scap/ssg/content
-        patterns: "ssg-*-ds.xml"
-        file_type: file
-      register: openscap_datastream_files
-      when: openscap_is_tailoring | bool
-
-    - name: Build data stream candidates for this operating system
-      ansible.builtin.set_fact:
-        openscap_ssg_datastream_candidates: >-
-          {{
-            [
-              'ssg-rhel' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-redhat' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-rl' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-rocky' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-alma' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-almalinux' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-ol' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-oraclelinux' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-cs' ~ ansible_distribution_major_version ~ '-ds.xml',
-              'ssg-centos' ~ ansible_distribution_major_version ~ '-ds.xml'
-            ]
-            if ansible_os_family == 'RedHat'
-            else [
-              'ssg-ubuntu' ~
-              (ansible_distribution_version | regex_replace('\\.', '')) ~
-              '-ds.xml'
-            ]
-          }}
-      when: openscap_is_tailoring | bool
-
-    - name: Select the data stream matching this operating system
-      ansible.builtin.set_fact:
-        openscap_ssg_datastream: >-
-          {{
-            openscap_ssg_datastream_candidates
-            | select('in', openscap_datastream_files.files | map(attribute='path') | map('basename') | list)
-            | list
-            | first
-            | default('')
-          }}
-      when: openscap_is_tailoring | bool
-
-    - name: Validate that a matching SCAP data stream was installed
-      ansible.builtin.assert:
-        that:
-          - openscap_ssg_datastream | length > 0
-        fail_msg: >-
-          No SCAP Security Guide data stream was found for
-          {{ ansible_distribution }} {{ ansible_distribution_version }}.
-          Installed files: {{ openscap_datastream_files.files | map(attribute='path') | map('basename') | list }}
-      when: openscap_is_tailoring | bool
 
     - name: Ensure the scan result directory exists
       ansible.builtin.file:
@@ -142,21 +76,6 @@
         owner: root
         group: root
         mode: "0600"
-      when: not (openscap_is_tailoring | bool)
-
-    - name: Copy the tailoring profile to the target
-      ansible.builtin.copy:
-        content: "{{ openscap_tailoring_content }}"
-        dest: "{{ openscap_tailoring_file }}"
-        owner: root
-        group: root
-        mode: "0600"
-      when: openscap_is_tailoring | bool
-
-    - name: Resolve the tailoring profile id
-      ansible.builtin.set_fact:
-        openscap_profile_id: "{{ openscap_tailoring_profile_id }}"
-      when: openscap_is_tailoring | bool
 
     - name: Validate that the profile id is usable
       ansible.builtin.assert:
@@ -164,7 +83,7 @@
           - openscap_profile_id | length > 0
         fail_msg: "No usable XCCDF profile id was found for {{ openscap_profile }}."
 
-    - name: Run the OpenSCAP XCCDF evaluation with the distro data stream
+    - name: Run the OpenSCAP XCCDF evaluation
       ansible.builtin.command: >-
         oscap xccdf eval
         --profile {{ openscap_profile_id }}
@@ -175,21 +94,6 @@
       changed_when: false
       failed_when: openscap_scan.rc not in [0, 2]
       check_mode: false
-      when: not (openscap_is_tailoring | bool)
-
-    - name: Run the OpenSCAP XCCDF evaluation
-      ansible.builtin.command: >-
-        oscap xccdf eval
-        --profile {{ openscap_profile_id }}
-        --tailoring-file {{ openscap_tailoring_file }}
-        --results {{ openscap_result_path }}
-        --report {{ openscap_results_dir }}/{{ inventory_hostname }}-report.html
-        /usr/share/xml/scap/ssg/content/{{ openscap_ssg_datastream }}
-      register: openscap_scan_tailoring
-      changed_when: false
-      failed_when: openscap_scan_tailoring.rc not in [0, 2]
-      check_mode: false
-      when: openscap_is_tailoring | bool
 
     - name: Fetch the ARF result to the controller
       ansible.builtin.fetch:
