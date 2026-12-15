@@ -36,6 +36,16 @@ jobs:
       - name: Test
         run: pytest backend/tests -q
 
+      - name: Secret scan
+        run: git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+
+      - name: Ensure .env is not tracked
+        run: |
+          if git ls-files --error-unmatch .env > /dev/null 2>&1; then
+            echo "::error::.env must never be committed"
+            exit 1
+          fi
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

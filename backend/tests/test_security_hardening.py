@@ -1,13 +1,47 @@
 from __future__ import annotations
 
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend import models
 from backend.config import get_settings
 from backend.db import session_scope
+from backend.main import app
 from backend.ratelimit import login_rate_limiter
+from backend.security import hash_password
 
 from .conftest import create_host, create_playbook
+
+OPERATOR_PASSWORD = "operator-test-password-123"
+AUDITOR_PASSWORD = "auditor-test-password-123"
+
+
+@pytest.fixture
+def role_users(client: TestClient):
+    """Add operator and auditor users on top of the admin/viewer seeded by client."""
+    with session_scope() as db:
+        db.add(
+            models.User(
+                username="operator",
+                password_hash=hash_password(OPERATOR_PASSWORD),
+                role="operator",
+                is_active=True,
+            )
+        )
+        db.add(
+            models.User(
+                username="auditor",
+                password_hash=hash_password(AUDITOR_PASSWORD),
+                role="auditor",
+                is_active=True,
+            )
+        )
 
 
 def test_login_rate_limit_returns_429(client: TestClient):
@@ -363,6 +397,108 @@ def test_run_deployment_user_extra_vars_cannot_override_system_vars(
     assert env_vars["ubuntu_pro_token"] == "real-pro-token"
     # User-controlled non-conflicting key is preserved.
     assert env_vars["user_custom"] == "keep-me"
+
+
+# Explicitly public /api/v1 endpoints, kept as small as possible:
+# - login: no session exists yet (and it is exempt from the CSRF guard).
+# - logout: idempotent and must clear cookies even for an expired or revoked
+#   session; it exposes no data and state-changing cookie calls are CSRF-checked.
+# Everything else must enforce authentication. /health, /ready and /metrics live
+# outside /api/v1 and are public by design.
+PUBLIC_API_ENDPOINTS = {
+    ("/api/v1/auth/login", "post"),
+    ("/api/v1/auth/logout", "post"),
+}
+
+
+def test_every_api_v1_endpoint_denies_anonymous_access(client: TestClient):
+    """AC1: walk every documented route and require a 401/403 when anonymous."""
+    schema = app.openapi()
+    failures: list[tuple[str, str, int]] = []
+    checked = 0
+    for path, operations in schema["paths"].items():
+        if not path.startswith("/api/v1"):
+            continue
+        for method in operations:
+            if (path, method) in PUBLIC_API_ENDPOINTS:
+                continue
+            concrete = re.sub(r"\{[^}]+\}", "1", path)
+            response = client.request(method.upper(), concrete)
+            checked += 1
+            if response.status_code not in (401, 403):
+                failures.append((method.upper(), path, response.status_code))
+    assert failures == []
+    # Guard against a silently empty walk if the schema ever changes shape.
+    assert checked >= 50
+
+
+def test_terminal_websocket_denies_anonymous_access(client: TestClient):
+    """AC1: the WebSocket terminal is not an HTTP route, check it explicitly."""
+    with (
+        pytest.raises(WebSocketDisconnect) as excinfo,
+        client.websocket_connect("/api/v1/hosts/1/terminal/ws"),
+    ):
+        pass
+    assert excinfo.value.code == 4401
+
+
+def test_auditor_cannot_write(client: TestClient, role_users, csrf_headers):
+    """AC2: auditor is read-only (reads allowed, writes and admin actions 403)."""
+    headers = csrf_headers("auditor", AUDITOR_PASSWORD)
+
+    assert client.get("/api/v1/hosts", headers=headers).status_code == 200
+    assert client.get("/api/v1/audit", headers=headers).status_code == 200
+
+    write = client.post(
+        "/api/v1/hosts",
+        headers=headers,
+        json={"name": "web01", "ip": "10.0.0.10", "environment": "production"},
+    )
+    assert write.status_code == 403
+    assert client.post(
+        "/api/v1/auth/tokens", headers=headers, json={"name": "auditor-token"}
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/operations/cleanup-orphans", headers=headers
+    ).status_code == 403
+
+
+def test_operator_cannot_perform_admin_only_actions(
+    client: TestClient, role_users, csrf_headers
+):
+    """AC2: operator can mutate, but admin-only routes return 403."""
+    headers = csrf_headers("operator", OPERATOR_PASSWORD)
+
+    created = client.post(
+        "/api/v1/hosts",
+        headers=headers,
+        json={"name": "web01", "ip": "10.0.0.10", "environment": "production"},
+    )
+    assert created.status_code == 201, created.text
+    host_id = created.json()["id"]
+
+    # Admin-only: deleting a host and cleaning orphans.
+    assert client.delete(f"/api/v1/hosts/{host_id}", headers=headers).status_code == 403
+    assert client.post(
+        "/api/v1/operations/cleanup-orphans", headers=headers
+    ).status_code == 403
+
+
+def test_dotenv_is_not_tracked():
+    """AC7: only .env.example may be tracked, never .env or .env.<env>."""
+    repo_root = Path(__file__).resolve().parents[2]
+    if shutil.which("git") is None or not (repo_root / ".git").exists():
+        pytest.skip("not a git checkout")
+
+    tracked = subprocess.run(
+        ["git", "ls-files"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    dotenv_files = [name for name in tracked if name.startswith(".env")]
+    assert dotenv_files == [".env.example"]
 
 
 
