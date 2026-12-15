@@ -97,7 +97,18 @@ async def lifespan(app: FastAPI):
     _bootstrap_admin()
     _provision_ingest_token()
     logger.info("LinSec360 API %s started", __version__)
-    from .services.operations_service import scheduler_loop
+    from .services.operations_service import (
+        recover_queued_deployments,
+        scheduler_loop,
+    )
+
+    with session_scope() as db:
+        recovered = recover_queued_deployments(db)
+    if recovered:
+        logger.info(
+            "Re-enqueued %s deployment(s) left queued by a previous process",
+            recovered,
+        )
 
     scheduler_task = asyncio.create_task(scheduler_loop())
     try:

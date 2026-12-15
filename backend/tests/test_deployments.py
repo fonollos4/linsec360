@@ -1,4 +1,7 @@
 import os
+import threading
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +14,7 @@ from backend import models
 from backend.db import session_scope
 from backend.services import credential_service
 
-from .conftest import create_host, create_playbook
+from .conftest import RecordingQueue, create_host, create_playbook
 
 
 def _create_deployment(client: TestClient, headers: dict[str, str]):
@@ -599,8 +602,6 @@ def test_environment_concurrency_limit_is_enforced(client: TestClient, csrf_head
 def test_orphan_cleanup_marks_stale_deployments_failed_and_resets_hosts(
     client: TestClient, csrf_headers, queue
 ):
-    from datetime import UTC, datetime, timedelta
-
     from backend.services.operations_service import cleanup_orphans
 
     headers = csrf_headers()
@@ -612,6 +613,7 @@ def test_orphan_cleanup_marks_stale_deployments_failed_and_resets_hosts(
         assert deployment is not None
         deployment.status = "running"
         deployment.created_at = datetime.now(UTC) - timedelta(hours=2)
+        deployment.started_at = datetime.now(UTC) - timedelta(hours=2)
         host = db.query(models.Host).filter(models.Host.name == "web01").one()
         host.status = "deploying"
 
@@ -627,6 +629,187 @@ def test_orphan_cleanup_marks_stale_deployments_failed_and_resets_hosts(
         assert host.status == "error"
         events = [event.event for event in deployment.events]
         assert "deployment_orphan_cleaned" in events
+
+
+def test_orphan_cleanup_keeps_a_recently_started_running_deployment(
+    client: TestClient, csrf_headers, queue
+):
+    from backend.services.operations_service import cleanup_orphans
+
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        deployment.status = "running"
+        # Waited a long time in the queue but the run itself is recent.
+        deployment.created_at = datetime.now(UTC) - timedelta(hours=2)
+        deployment.started_at = datetime.now(UTC)
+
+    with session_scope() as db:
+        assert cleanup_orphans(db) == 0
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "running"
+
+
+def test_restart_does_not_orphan_a_queued_deployment_after_a_long_outage(
+    client: TestClient, csrf_headers, queue
+):
+    from backend.queue import set_queue
+    from backend.services.operations_service import (
+        cleanup_orphans,
+        recover_queued_deployments,
+    )
+
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        deployment.created_at = datetime.now(UTC) - timedelta(hours=2)
+
+    # The worker stayed down longer than the deployment timeout: the queued
+    # job is recoverable, not an orphan.
+    with session_scope() as db:
+        assert cleanup_orphans(db) == 0
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "queued"
+
+    restarted = RecordingQueue()
+    set_queue(restarted)
+    with session_scope() as db:
+        assert recover_queued_deployments(db) == 1
+    assert restarted.enqueued == [deployment_id]
+
+
+def test_worker_restart_requeues_queued_deployment_and_processes_it(
+    client: TestClient, csrf_headers, queue, monkeypatch
+):
+    from backend.queue import set_queue
+    from backend.services.operations_service import recover_queued_deployments
+    from backend.workers.deployment_worker import run_deployment
+
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    assert created.status_code == 202, created.text
+    deployment_id = created.json()["id"]
+
+    # A restart loses the in-memory queue but not the persisted job.
+    restarted = RecordingQueue()
+    set_queue(restarted)
+    with session_scope() as db:
+        assert recover_queued_deployments(db) == 1
+
+    assert restarted.enqueued == [deployment_id]
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "queued"
+
+    def fake_run(command, **kwargs):
+        kwargs["stdout"].write("stubbed ansible\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(
+        "backend.workers.deployment_worker.ssh_service.ensure_keypair",
+        lambda: None,
+    )
+    monkeypatch.setattr("backend.workers.deployment_worker.subprocess.run", fake_run)
+
+    # The restarted worker then processes it to a terminal status.
+    run_deployment(deployment_id)
+
+    with session_scope() as db:
+        deployment = db.get(models.Deployment, deployment_id)
+        assert deployment is not None
+        assert deployment.status == "succeeded"
+        assert deployment.finished_at is not None
+        assert all(target.status == "succeeded" for target in deployment.targets)
+
+
+def test_app_startup_requeues_deployments_left_queued(client: TestClient, csrf_headers, queue):
+    from backend.main import app
+    from backend.queue import set_queue
+
+    headers = csrf_headers()
+    created = _create_deployment(client, headers)
+    deployment_id = created.json()["id"]
+
+    # Restarting the app runs the startup recovery against the persisted row.
+    restarted = RecordingQueue()
+    set_queue(restarted)
+    with TestClient(app):
+        pass
+
+    assert restarted.enqueued == [deployment_id]
+
+
+def test_thread_queue_does_not_duplicate_a_known_deployment(monkeypatch):
+    import backend.workers.deployment_worker as worker
+    from backend.queue import ThreadJobQueue
+
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[str] = []
+
+    def fake_run(deployment_id: str) -> None:
+        calls.append(deployment_id)
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(worker, "run_deployment", fake_run)
+    thread_queue = ThreadJobQueue(workers=1)
+    thread_queue.enqueue_deployment("deployment-1")
+    assert started.wait(5)
+
+    # A recovery pass must not submit a job the queue already runs.
+    assert thread_queue.has_deployment("deployment-1") is True
+    thread_queue.enqueue_deployment("deployment-1")
+
+    release.set()
+    deadline = time.monotonic() + 5
+    while thread_queue.has_deployment("deployment-1") and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert thread_queue.has_deployment("deployment-1") is False
+    assert calls == ["deployment-1"]
+
+
+def test_rq_queue_uses_a_deterministic_job_id_and_skips_known_jobs(monkeypatch):
+    import rq.job
+    from rq.exceptions import NoSuchJobError
+
+    from backend.queue import RqJobQueue
+
+    calls: list[tuple] = []
+
+    class FakeQueue:
+        def enqueue(self, func, *args, **kwargs):
+            calls.append((func, args, kwargs))
+
+    job_queue = RqJobQueue.__new__(RqJobQueue)
+    job_queue._queue = FakeQueue()
+    job_queue._connection = object()
+
+    # The job id is derived from the deployment so recovery can look it up.
+    job_queue.enqueue_deployment("deployment-42")
+    _, args, kwargs = calls[0]
+    assert args == ("deployment-42",)
+    assert kwargs["job_id"] == "linsec-deployment-deployment-42"
+
+    def missing(job_id, connection):
+        raise NoSuchJobError(job_id)
+
+    monkeypatch.setattr(rq.job.Job, "fetch", missing)
+    assert job_queue.has_deployment("deployment-42") is False
+
+    monkeypatch.setattr(rq.job.Job, "fetch", lambda job_id, connection: object())
+    assert job_queue.has_deployment("deployment-42") is True
 
 
 def test_worker_honors_cancel_requested_during_running_deployment(

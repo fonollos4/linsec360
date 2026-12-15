@@ -1,9 +1,10 @@
 ---
 id: TASK-9
 title: 'Deployment and workflow verification: queue, cancel, retry, SSE, logs, limits'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14T09:50:56Z'
+updated_date: '2026-12-15T13:30:43Z'
 labels:
   - sprint-1
   - module:automation
@@ -21,11 +22,11 @@ As a security operator I want the deployment workflow verified end to end so tha
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A job goes through queued, running and a terminal status (success/failed/cancelled) with transitions covered by tests.
-- [ ] #2 Cancel and retry work from the API and are covered by tests.
-- [ ] #3 SSE streaming delivers deployment logs and stops after the terminal status.
-- [ ] #4 Two concurrent deployments on the same environment are serialized by the per-environment lock (test).
-- [ ] #5 Orphaned jobs are cleaned up and job state survives a worker restart.
-- [ ] #6 A playbook name outside the allowlist is rejected and generated Ansible commands always include --limit (D-005).
-- [ ] #7 Deployment history is paginated (limit/offset) and every defect found is fixed with a regression test.
+- [x] #1 A job goes through queued, running and a terminal status (success/failed/cancelled) with transitions covered by tests.
+- [x] #2 Cancel and retry work from the API and are covered by tests.
+- [x] #3 SSE streaming delivers deployment logs and stops after the terminal status.
+- [x] #4 Two concurrent deployments on the same environment are serialized by the per-environment lock (test).
+- [x] #5 Orphaned jobs are cleaned up and job state survives a worker restart.
+- [x] #6 A playbook name outside the allowlist is rejected and generated Ansible commands always include --limit (D-005).
+- [x] #7 Deployment history is paginated (limit/offset) and every defect found is fixed with a regression test.
 <!-- AC:END -->

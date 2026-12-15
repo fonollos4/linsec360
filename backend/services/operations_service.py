@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -100,17 +101,56 @@ def run_due_schedules(db: Session) -> int:
     return executed
 
 
-def cleanup_orphans(db: Session) -> int:
-    settings = get_settings()
-    cutoff = _now() - timedelta(seconds=settings.deployment_timeout_seconds)
-    orphaned = (
+def recover_queued_deployments(db: Session) -> int:
+    """Re-enqueue deployments persisted as queued by a previous process.
+
+    The database is the source of truth: an in-process queue loses its jobs on
+    restart and a Redis outage can drop them. When the queue can report the
+    jobs it already knows (``has_deployment``), recovery is idempotent and a
+    still-pending job is never submitted twice.
+    """
+    from ..queue import get_queue
+
+    queue = get_queue()
+    knows_job: Callable[[str], bool] | None = getattr(queue, "has_deployment", None)
+    deployments = (
         db.query(models.Deployment)
-        .filter(
-            models.Deployment.status.in_(["queued", "running"]),
-            models.Deployment.created_at < cutoff,
-        )
+        .filter(models.Deployment.status == "queued")
+        .order_by(models.Deployment.created_at)
         .all()
     )
+    recovered = 0
+    for deployment in deployments:
+        try:
+            if knows_job is not None and knows_job(deployment.id):
+                continue
+            queue.enqueue_deployment(deployment.id)
+        except Exception:  # one failed enqueue must not block the others
+            logger.exception("Could not requeue deployment %s", deployment.id)
+            continue
+        recovered += 1
+    return recovered
+
+
+def cleanup_orphans(db: Session) -> int:
+    """Fail deployments left running by a dead worker after the timeout.
+
+    Queued deployments are not orphans: :func:`recover_queued_deployments`
+    re-enqueues them at startup. Running ones are judged on ``started_at`` so
+    time spent waiting in the queue does not kill a healthy run.
+    """
+    settings = get_settings()
+    cutoff = _now() - timedelta(seconds=settings.deployment_timeout_seconds)
+    candidates = (
+        db.query(models.Deployment)
+        .filter(models.Deployment.status == "running")
+        .all()
+    )
+    orphaned = [
+        deployment
+        for deployment in candidates
+        if _aware(deployment.started_at or deployment.created_at) < cutoff
+    ]
     for deployment in orphaned:
         deployment.status = "failed"
         deployment.finished_at = _now()

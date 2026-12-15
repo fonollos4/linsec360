@@ -24,6 +24,16 @@ class QueueMetricsProvider(Protocol):
     def job_counts(self) -> dict[str, int]: ...
 
 
+class DeduplicatingJobQueue(Protocol):
+    """Optional capability: report a deployment the backend already knows.
+
+    Startup recovery uses it to re-enqueue persisted queued deployments
+    without submitting a duplicate for a job that is still pending or running.
+    """
+
+    def has_deployment(self, deployment_id: str) -> bool: ...
+
+
 @dataclass(frozen=True)
 class QueueSnapshot:
     """Best-effort view of the deployment queue for the metrics endpoint."""
@@ -41,6 +51,7 @@ class ThreadJobQueue:
             thread_name_prefix="linsec-deploy",
         )
         self._lock = Lock()
+        self._active: set[str] = set()
         self._queued = 0
         self._started = 0
         self._failed = 0
@@ -49,8 +60,15 @@ class ThreadJobQueue:
         from .workers.deployment_worker import run_deployment
 
         with self._lock:
+            if deployment_id in self._active:
+                return
+            self._active.add(deployment_id)
             self._queued += 1
         self._executor.submit(self._run, run_deployment, deployment_id)
+
+    def has_deployment(self, deployment_id: str) -> bool:
+        with self._lock:
+            return deployment_id in self._active
 
     def _run(self, job: Callable[[str], Any], deployment_id: str) -> None:
         with self._lock:
@@ -65,6 +83,7 @@ class ThreadJobQueue:
         finally:
             with self._lock:
                 self._started -= 1
+                self._active.discard(deployment_id)
 
     def job_counts(self) -> dict[str, int]:
         with self._lock:
@@ -93,10 +112,26 @@ class RqJobQueue:
         self._queue.enqueue(
             "backend.workers.deployment_worker.run_deployment",
             deployment_id,
+            job_id=self._job_id(deployment_id),
             job_timeout="30m",
             result_ttl=86400,
             failure_ttl=86400,
         )
+
+    @staticmethod
+    def _job_id(deployment_id: str) -> str:
+        """Deterministic id so recovery can tell whether the job already exists."""
+        return f"linsec-deployment-{deployment_id}"
+
+    def has_deployment(self, deployment_id: str) -> bool:
+        from rq.exceptions import NoSuchJobError
+        from rq.job import Job
+
+        try:
+            Job.fetch(self._job_id(deployment_id), connection=self._connection)
+        except NoSuchJobError:
+            return False
+        return True
 
     def job_counts(self) -> dict[str, int]:
         queue = self._queue
