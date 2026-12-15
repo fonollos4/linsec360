@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Protocol
+from dataclasses import dataclass
+from threading import Lock
+from typing import Any, Protocol
 
 from .config import get_settings
 
@@ -15,6 +18,20 @@ class JobQueue(Protocol):
     def enqueue_deployment(self, deployment_id: str) -> None: ...
 
 
+class QueueMetricsProvider(Protocol):
+    """Optional capability rendered by ``/metrics`` as queue gauges."""
+
+    def job_counts(self) -> dict[str, int]: ...
+
+
+@dataclass(frozen=True)
+class QueueSnapshot:
+    """Best-effort view of the deployment queue for the metrics endpoint."""
+
+    up: bool
+    jobs: dict[str, int]
+
+
 class ThreadJobQueue:
     """Development fallback. Jobs do not survive a process restart."""
 
@@ -23,11 +40,39 @@ class ThreadJobQueue:
             max_workers=max(1, workers),
             thread_name_prefix="linsec-deploy",
         )
+        self._lock = Lock()
+        self._queued = 0
+        self._started = 0
+        self._failed = 0
 
     def enqueue_deployment(self, deployment_id: str) -> None:
         from .workers.deployment_worker import run_deployment
 
-        self._executor.submit(run_deployment, deployment_id)
+        with self._lock:
+            self._queued += 1
+        self._executor.submit(self._run, run_deployment, deployment_id)
+
+    def _run(self, job: Callable[[str], Any], deployment_id: str) -> None:
+        with self._lock:
+            self._queued -= 1
+            self._started += 1
+        try:
+            job(deployment_id)
+        except Exception:  # a failed job must not kill the worker
+            with self._lock:
+                self._failed += 1
+            logger.exception("deployment job %s failed", deployment_id)
+        finally:
+            with self._lock:
+                self._started -= 1
+
+    def job_counts(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "queued": self._queued,
+                "started": self._started,
+                "failed": self._failed,
+            }
 
 
 class RqJobQueue:
@@ -37,10 +82,12 @@ class RqJobQueue:
         from redis import Redis
         from rq import Queue
 
-        self._queue = Queue(
-            "deployments",
-            connection=Redis.from_url(redis_url),
+        # Short timeouts: the same connection serves the /metrics snapshot and
+        # must not hang a scrape when Redis is unreachable.
+        self._connection = Redis.from_url(
+            redis_url, socket_connect_timeout=1, socket_timeout=2
         )
+        self._queue = Queue("deployments", connection=self._connection)
 
     def enqueue_deployment(self, deployment_id: str) -> None:
         self._queue.enqueue(
@@ -50,6 +97,17 @@ class RqJobQueue:
             result_ttl=86400,
             failure_ttl=86400,
         )
+
+    def job_counts(self) -> dict[str, int]:
+        queue = self._queue
+        return {
+            "queued": queue.count,
+            "started": queue.started_job_registry.count,
+            "scheduled": queue.scheduled_job_registry.count,
+            "deferred": queue.deferred_job_registry.count,
+            "finished": queue.finished_job_registry.count,
+            "failed": queue.failed_job_registry.count,
+        }
 
 
 _queue: JobQueue | None = None
@@ -72,3 +130,15 @@ def set_queue(queue: JobQueue | None) -> None:
     """Testing/embedding hook."""
     global _queue
     _queue = queue
+
+
+def queue_snapshot() -> QueueSnapshot:
+    """Return queue depth for ``/metrics``. Never raises."""
+    provider = getattr(_queue, "job_counts", None)
+    if provider is None:
+        return QueueSnapshot(up=True, jobs={})
+    try:
+        return QueueSnapshot(up=True, jobs=dict(provider()))
+    except Exception:  # metrics must not fail the scrape
+        logger.warning("deployment queue metrics unavailable", exc_info=True)
+        return QueueSnapshot(up=False, jobs={})

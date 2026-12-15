@@ -21,6 +21,7 @@ from .api.router import api_router
 from .config import get_settings
 from .db import create_all, session_scope
 from .errors import DomainError
+from .metrics import UNMATCHED_ROUTE, record_http_request
 from .security import hash_password, provision_api_token
 from .services import playbook_service
 
@@ -107,6 +108,17 @@ async def lifespan(app: FastAPI):
             await scheduler_task
 
 
+def _route_template(request: Request) -> str:
+    """Bounded label value: the matched route template, never the raw path.
+
+    FastAPI nests included routers, so ``route.path`` is the template as
+    declared on the sub-router (e.g. ``/hosts/{host_id}``) without the
+    ``/api/v1`` include prefix. That is still bounded and stable.
+    """
+    route = request.scope.get("route")
+    return getattr(route, "path", None) or UNMATCHED_ROUTE
+
+
 def _error(
     status_code: int,
     code: str,
@@ -170,6 +182,20 @@ def create_app() -> FastAPI:
 
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        return response
+
+    # Registered after request_guard so it wraps it and every response is
+    # counted, including CSRF rejections and framework error responses.
+    @app.middleware("http")
+    async def metrics_middleware(request: Request, call_next):
+        try:
+            response = await call_next(request)
+        except Exception:
+            record_http_request(request.method, _route_template(request), 500)
+            raise
+        record_http_request(
+            request.method, _route_template(request), response.status_code
+        )
         return response
 
     @app.exception_handler(DomainError)

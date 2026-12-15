@@ -9,7 +9,7 @@
 ## Progress
 | Sprint | Goal | Status | Done/Total | Blocked | Notes |
 |---|---|---|---:|---:|---|
-| 1 | Finish v1: harden, verify, document | In progress | 4/14 | 2 | TASK-6..19; TASK-13 blocked on Debian host access, TASK-18 on live Wazuh access; Debian 192.168.10.116 reachable but SSH key not authorized yet |
+| 1 | Finish v1: harden, verify, document | In progress | 7/14 | 2 | TASK-6..19; TASK-13 blocked on Debian host access, TASK-18 on live Wazuh access; Debian 192.168.10.116 reachable but SSH key not authorized yet |
 
 ## Key decisions
 - D-001: KernelCare excluded; native livepatch only (klp/canonical-livepatch/kpatch).
@@ -34,3 +34,4 @@
 - 2026-12-14: TASK-13 code Done (OpenSCAP parsing/ingest hardening, 226 tests) but Blocked: AC2/AC6 need a real scan on Debian.
 - 2026-12-14: TASK-16 Done: project review (P0 0, P1 7, P2 16). 3 P1 fixed (host-key helper, schema validators, inventory write); 240 tests. Follow-ups TASK-21..33 created (P2 + 4 needs-decision P1 items).
 - 2026-12-14: TASK-17 Done (UI a11y/responsive/refresh polish; QA rejected once on terminal Escape + search label, fixed). TASK-19 Done (ADR-001 auto-recovery policy; follow-ups TASK-34..38). TASK-18 Blocked: local Wazuh regression check green (240 tests) but live cluster proof unavailable.
+- 2026-12-14/15: TASK-6 Done (README/INDEX alignment, RELEASE_PLAN TASK-6..11, CI verified, host-lookup mypy fix). TASK-11 Done (E2E 19 FR IDs: 16 PASS, 3 FAIL, 0 BLOCKED; FR-602 filed as TASK-20). TASK-7 Done (HTTP request counters by route template + queue gauges, /metrics survives Redis down, 11 health tests, suite 246).

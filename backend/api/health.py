@@ -9,6 +9,11 @@ Readiness scope:
   configured the in-process thread queue is used and no Redis check is performed.
   This keeps readiness aligned with the active queue backend without requiring
   Redis in development/test deployments.
+
+Metrics scope (Prometheus text exposition format):
+- domain gauges from the database (hosts, deployments, alerts);
+- HTTP request counters labelled by method, route template and status code;
+- deployment queue gauges (reachability and jobs per state).
 """
 
 from __future__ import annotations
@@ -20,6 +25,8 @@ from sqlalchemy import func
 from .. import __version__, models
 from ..config import get_settings
 from ..db import database_is_ready, session_scope
+from ..metrics import http_request_counts
+from ..queue import queue_snapshot
 
 router = APIRouter(tags=["health"])
 
@@ -80,21 +87,69 @@ def ready():
     )
 
 
+def _escape_label_value(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _labels(values: dict[str, str]) -> str:
+    if not values:
+        return ""
+    rendered = ",".join(
+        f'{name}="{_escape_label_value(value)}"'
+        for name, value in sorted(values.items())
+    )
+    return f"{{{rendered}}}"
+
+
+def _http_request_metric_lines() -> list[str]:
+    lines = [
+        "# HELP linsec_http_requests_total HTTP requests handled by the API.",
+        "# TYPE linsec_http_requests_total counter",
+    ]
+    for (method, route, status_code), count in sorted(
+        http_request_counts().items()
+    ):
+        labels = _labels(
+            {"method": method, "route": route, "status": str(status_code)}
+        )
+        lines.append(f"linsec_http_requests_total{labels} {count}")
+    return lines
+
+
+def _queue_metric_lines() -> list[str]:
+    snapshot = queue_snapshot()
+    lines = [
+        "# HELP linsec_queue_up Whether the deployment queue backend is reachable.",
+        "# TYPE linsec_queue_up gauge",
+        f"linsec_queue_up {1 if snapshot.up else 0}",
+        "# HELP linsec_queue_jobs Deployment jobs by queue state.",
+        "# TYPE linsec_queue_jobs gauge",
+    ]
+    for state, count in sorted(snapshot.jobs.items()):
+        lines.append(f'linsec_queue_jobs{{state="{state}"}} {count}')
+    return lines
+
+
 @router.get("/metrics", include_in_schema=False)
 def metrics() -> PlainTextResponse:
     with session_scope() as db:
         host_total = db.query(func.count(models.Host.id)).scalar() or 0
         deployment_total = db.query(func.count(models.Deployment.id)).scalar() or 0
         alert_total = db.query(func.count(models.Alert.id)).scalar() or 0
-    body = (
-        "# HELP linsec_hosts_total Inventory host count.\n"
-        "# TYPE linsec_hosts_total gauge\n"
-        f"linsec_hosts_total {host_total}\n"
-        "# HELP linsec_deployments_total Deployment count.\n"
-        "# TYPE linsec_deployments_total gauge\n"
-        f"linsec_deployments_total {deployment_total}\n"
-        "# HELP linsec_alerts_total Stored alert count.\n"
-        "# TYPE linsec_alerts_total gauge\n"
-        f"linsec_alerts_total {alert_total}\n"
+    lines = [
+        "# HELP linsec_hosts_total Inventory host count.",
+        "# TYPE linsec_hosts_total gauge",
+        f"linsec_hosts_total {host_total}",
+        "# HELP linsec_deployments_total Deployment count.",
+        "# TYPE linsec_deployments_total gauge",
+        f"linsec_deployments_total {deployment_total}",
+        "# HELP linsec_alerts_total Stored alert count.",
+        "# TYPE linsec_alerts_total gauge",
+        f"linsec_alerts_total {alert_total}",
+    ]
+    lines.extend(_http_request_metric_lines())
+    lines.extend(_queue_metric_lines())
+    return PlainTextResponse(
+        "\n".join(lines) + "\n",
+        media_type="text/plain; version=0.0.4; charset=utf-8",
     )
-    return PlainTextResponse(body, media_type="text/plain; version=0.0.4; charset=utf-8")
