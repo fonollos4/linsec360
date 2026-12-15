@@ -11,6 +11,16 @@ Source of truth: `docker-compose.v2.yml`, `config/scripts/deploy-stack.sh`, `con
 ```
 The script is idempotent: creates env file from `.env.example` if missing, generates missing secrets/certs, renders private Wazuh config, starts the compose project, syncs Wazuh users, and waits for IP-based health endpoints. It binds published ports to `0.0.0.0` and sets `LINSEC_WAZUH_MANAGER_ADDRESS` to the detected server IP.
 
+### Idempotency check (executed 2026-12-15)
+Re-ran the compose step of `deploy-stack.sh production` against the live stack with nothing changed:
+```bash
+docker compose -p linsec360 -f docker-compose.v2.yml --env-file .env \
+  up -d --remove-orphans --no-build
+```
+Expected: exit 0 and every long-running container reported as `Running` (no `Recreated`). Observed exactly that: `api`, `web`, `worker`, `postgres`, `redis`, `wazuh.manager`, `wazuh.indexer`, `wazuh.dashboard` stayed `Running`, the one-shot `wazuh-config` container re-ran and exited 0, and all health dependencies passed. No duplicate containers, networks or volumes were created.
+The whole script was not re-run end to end because the remaining steps rewrite `.env` and call `sync-wazuh-users.py` (a mutation of the live Wazuh indexer); the resource-creating step above is the one that matters for idempotency.
+
+
 Production vs development use distinct compose projects, env files, ports, networks, volumes, and generated cert/config (`.env`/`linsec360`/172.30.0.0/16 vs `.env.development`/`linsec360-dev`/172.31.0.0/16) so they can run in parallel.
 
 ## Upgrade path (compose stack)
@@ -37,6 +47,15 @@ Production vs development use distinct compose projects, env files, ports, netwo
 - `LINSEC_BOOTSTRAP_ADMIN_PASSWORD` is used only when DB has no users; changing it later does not reset an existing admin.
 - Rotation: generate/replace the secret in the env file, redeploy/recreate affected services, and re-sync Wazuh users when Wazuh credentials change (`config/scripts/sync-wazuh-users.py`). For the ingest token, reprovision the new value to Ansible/runtime env.
 - Production secret-manager integration (Vault/SOPS/external) is an open decision (PRD OQ-004); current supported model is env files with restricted permissions.
+
+## Open decisions (OQ-003, OQ-004, OQ-005)
+
+These are PRD open questions. This document records the current model and what must be decided; it does not decide them.
+
+- **OQ-003 - Production TLS termination model.** Current: nginx terminates TLS with self-signed certificates generated for the server IP/hostname by `config/scripts/generate-linsec-tls.sh`; Wazuh services use the generated indexer CA/certs. Decision needed: keep self-signed, or switch to corporate/ACME certificates, and **who owns certificate rotation** (document the owner and the rotation procedure once chosen).
+- **OQ-004 - Secrets manager choice.** Current: secrets in `.env`/`.env.development` (gitignored, mode 600), generated/preserved by `config/scripts/init-wazuh-env.py` and the deploy script. Decision needed: keep env files or adopt Vault/SOPS/an external secret manager for production, including how Ansible ingests the ingest token.
+- **OQ-005 - Formal HA/DR target.** Current: single-node deployment. A restore drill was executed on 2026-12-15 with an observed RTO of ~2 s for the current database size (see [backup-restore.md](backup-restore.md)); no backup scheduler is shipped, so RPO equals the operator's backup interval. Decision needed: is a formal RPO/RTO target and HA requirement expected for v1, or is single-node plus the documented restore drill sufficient?
+
 
 ## Kernel livepatch (D-001)
 - **KernelCare is excluded** (paid). Supported native path: `klp` (`/sys/kernel/livepatch`) with `canonical-livepatch`/`kpatch` fallbacks (see `taskengine/playbooks/livepatch-check.yml`, `taskengine/roles/patching_option2`).
