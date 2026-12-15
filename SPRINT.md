@@ -9,7 +9,7 @@
 ## Progress
 | Sprint | Goal | Status | Done/Total | Blocked | Notes |
 |---|---|---|---:|---:|---|
-| 1 | Finish v1: harden, verify, document | In progress | 9/14 | 3 | TASK-6..19; TASK-13 blocked on Debian host access, TASK-18 on live Wazuh access; Debian 192.168.10.116 reachable but SSH key not authorized yet |
+| 1 | Finish v1: harden, verify, document | Done | 9/14 | 5 | TASK-6..19 closed: 5 blocked on real-host/live proof (TASK-10 AC5, 13, 14, 15, 18); Debian 192.168.10.116 reachable but SSH key not authorized |
 
 ## Key decisions
 - D-001: KernelCare excluded; native livepatch only (klp/canonical-livepatch/kpatch).
@@ -38,3 +38,9 @@
 - 2026-12-15: TASK-8 Done (anonymous-access walk over all 86 /api/v1 ops + WS terminal, auditor/operator role matrix, detect-secrets baseline in CI, .env untracked; suite 251).
 - 2026-12-15: TASK-9 Done (restart survival: startup recovery requeues queued deployments, orphan cleanup uses started_at and never reaps queued, thread/RQ dedupe; 27 deployment tests, suite 257). Follow-up noted: enqueue is check-then-act - use unique=True + DuplicateJobError if the API ever runs multi-replica.
 - 2026-12-15: TASK-10 Blocked on AC5 (deployment-script idempotency needs a staging host/operator window: a full deploy-stack.sh re-run rewrites .env/certs and mutates live Wazuh users). AC1-4 done: executed restore drill (25 tables, identical row counts, restore 0.50 s, RTO ~2 s, reproduced by QA), OQ-003/004/005 documented, upgrade/rollback path confirmed.
+- 2026-12-15 Sprint 1 review (Finish v1: harden, verify, document): 9 Done, 5 Blocked / 14 stories (TASK-6..19).
+  - Done: TASK-6 baseline docs/CI; TASK-7 metrics counters + queue gauges; TASK-8 route-auth walk, role matrix, secret scan; TASK-9 restart recovery + orphan cleanup; TASK-11 E2E verification (16 PASS / 3 FAIL / 0 BLOCKED); TASK-12 livepatch ingest; TASK-16 project review; TASK-17 UI polish; TASK-19 recovery-policy ADR.
+  - Blocked: TASK-10 AC5 (deployment idempotency needs a staging host or operator window), TASK-13 (OpenSCAP proof on Debian), TASK-14/TASK-15 (SSH key not authorized on 192.168.10.116), TASK-18 (live Wazuh cluster proof).
+  - Notable decisions: Redis readiness checked only when configured; detect-secrets baseline in CI; deterministic RQ job id + has_deployment dedupe (atomic unique enqueue deferred if API goes multi-replica).
+  - Quality gates: 257 tests passed, ruff and mypy clean. Live verification still finds FR-301 (OpenSCAP on Debian), FR-402 (livepatch ingest, code fixed) and FR-602 (KPI retention) failing.
+  - Follow-ups in backlog: TASK-20 (KPI retention, needs-decision) and TASK-21..38 from the project review and ADR-001 (P2 + 4 needs-decision items).

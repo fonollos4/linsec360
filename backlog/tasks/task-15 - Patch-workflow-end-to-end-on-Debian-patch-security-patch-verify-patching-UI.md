@@ -3,9 +3,10 @@ id: TASK-15
 title: >-
   Patch workflow end-to-end on Debian (patch-security, patch-verify, patching
   UI)
-status: To Do
+status: Blocked
 assignee: []
 created_date: '2026-12-14T10:00:10Z'
+updated_date: '2026-12-15T13:42:48Z'
 labels:
   - sprint-1
   - module:automation
@@ -30,3 +31,16 @@ From the 14 Dec user request: patching must work too. Validate and fix the full 
 - [ ] #5 Before/after package evidence (job ID, logs, package list) is attached to the task.
 - [ ] #6 Defects found in the workflow are fixed with tests.
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: scrum
+created: 2026-12-15T13:42:48Z
+
+---
+
+Blocked: patch workflow end-to-end on Debian needs SSH access to 192.168.10.116; port 22 is open but the SSH key is not authorized (Permission denied publickey,password) as of 2026-12-15.
+
+---
+<!-- COMMENTS:END -->

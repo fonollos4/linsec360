@@ -1,9 +1,10 @@
 ---
 id: TASK-14
 title: Validate all playbooks on Debian and record an evidence matrix
-status: To Do
+status: Blocked
 assignee: []
 created_date: '2026-12-14T10:00:09Z'
+updated_date: '2026-12-15T13:42:48Z'
 labels:
   - sprint-1
   - module:automation
@@ -27,3 +28,16 @@ From the 14 Dec user request: each playbook must be validated on the Debian host
 - [ ] #4 Each failure is linked to its fix story or to a newly filed story, with the failing task and error.
 - [ ] #5 Runs always use a generated inventory and a mandatory --limit (D-005).
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: scrum
+created: 2026-12-15T13:42:48Z
+
+---
+
+Blocked: real-host validation needs SSH access to the Debian host 192.168.10.116; port 22 is open but the SSH key is not authorized (Permission denied publickey,password) as of 2026-12-15.
+
+---
+<!-- COMMENTS:END -->
